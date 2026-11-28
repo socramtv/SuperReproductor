@@ -2005,3 +2005,6 @@ La lista de servidores reconocidos (y sus espejos) se amplía mucho: doodstream/
 
 ## Varias guías EPG en una lista
 Una lista puede traer **varias guías** a la vez: en `url-tvg` del M3U varias URLs separadas por comas, o en `epgUrl` (JSON) un texto con comas o un array: `"epgUrl": ["https://a/guia.xml.gz", "https://b/guia.json"]`. La app descarga todas, las junta por `tvg-id` (si un canal sale en varias, usa la primera que lo trae) e ignora las que fallen. Antes solo se usaba la primera.
+
+## Fichas con enlace de IMDb o TMDb
+Si el mensaje del vídeo en Telegram lleva un enlace de **IMDb** (`imdb.com/title/tt1234567`, también con `m.` o prefijo de idioma) o de **TMDb** (`themoviedb.org/movie/123` o `/tv/123`), la ficha sale de esa película exacta (vía TMDb, hace falta la clave de TMDb) en vez de buscar por el título. Si trae los dos, manda el de TMDb. Si no hay enlace, o no se encuentra, se busca como siempre. Una ficha ya guardada se vuelve a pedir una vez cuando aparece un enlace nuevo.

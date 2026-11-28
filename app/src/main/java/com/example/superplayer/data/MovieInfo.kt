@@ -138,6 +138,63 @@ object MovieInfo {
         return (if (text.isEmpty()) raw.trim() else text) to year
     }
 
+    // -----------------------------------------------------------------
+    // Enlaces de IMDb / TMDb en el mensaje: ficha exacta en vez de buscar por título
+    // -----------------------------------------------------------------
+
+    private val RE_HINT_IMDB = Regex("""imdb\.com/(?:[a-z]{2}/)?title/(tt\d{6,10})""", RegexOption.IGNORE_CASE)
+    private val RE_HINT_TMDB = Regex("""themoviedb\.org/(movie|tv)/(\d+)""", RegexOption.IGNORE_CASE)
+    /** clave de caché -> "tt1234567" | "movie:123" | "tv:123" (en memoria; se vuelve a registrar al recorrer los mensajes). */
+    private val hints = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    private fun hintPrefs(context: Context) =
+        context.applicationContext.getSharedPreferences("movie_hint", Context.MODE_PRIVATE)
+
+    /** Identificador sacado de un texto con enlaces (IMDb o TMDb), o null si no hay. TMDb manda sobre IMDb. */
+    fun hintFromText(text: String?): String? {
+        if (text.isNullOrEmpty() || (!text.contains("imdb.com", true) && !text.contains("themoviedb.org", true))) return null
+        RE_HINT_TMDB.find(text)?.let { return it.groupValues[1].lowercase(Locale.ROOT) + ":" + it.groupValues[2] }
+        RE_HINT_IMDB.find(text)?.let { return it.groupValues[1].lowercase(Locale.ROOT) }
+        return null
+    }
+
+    /** Apunta que el mensaje de [rawTitle] trae un enlace de IMDb/TMDb ([text] = texto y enlaces del mensaje). */
+    fun noteLink(rawTitle: String, text: String?) {
+        val token = hintFromText(text) ?: return
+        val (title, year) = cleanTitle(rawTitle)
+        hints[keyOf(title, year)] = token
+    }
+
+    /** ¿Hay un enlace nuevo (no resuelto aún) para este título? */
+    private fun hintPending(context: Context, key: String): String? {
+        val token = hints[key] ?: return null
+        return token.takeIf { hintPrefs(context).getString(key, null) != it }
+    }
+
+    /** (llegó a TMDb, ficha). Con IMDb se usa /find; con TMDb se pide la ficha directamente. */
+    private fun byHint(tmdbKey: String, token: String): Pair<Boolean, Info?> {
+        val kind: String
+        val id: Int
+        if (token.startsWith("tt")) {
+            val body = httpGet("$TMDB/find/$token?api_key=$tmdbKey&external_source=imdb_id&language=es-ES") ?: return false to null
+            val o = JSONObject(body)
+            val m = o.optJSONArray("movie_results")?.optJSONObject(0)
+            val t = o.optJSONArray("tv_results")?.optJSONObject(0)
+            when {
+                m != null -> { kind = "movie"; id = m.optInt("id") }
+                t != null -> { kind = "tv"; id = t.optInt("id") }
+                else -> return true to null
+            }
+        } else {
+            val parts = token.split(":")
+            if (parts.size != 2) return true to null
+            kind = parts[0]; id = parts[1].toIntOrNull() ?: return true to null
+        }
+        if (id <= 0) return true to null
+        val info = tmdbDetails(tmdbKey, kind, id) ?: return false to null
+        return true to info
+    }
+
     private fun keyOf(cleanTitle: String, year: String?): String =
         Normalizer.normalize(cleanTitle.lowercase(Locale.ROOT), Normalizer.Form.NFD)
             .replace(RE_MARKS, "")
@@ -246,6 +303,10 @@ object MovieInfo {
      * otra fuente y nunca se probó con ella.
      */
     fun needsFetch(context: Context, rawTitle: String): Boolean {
+        if (AppPrefs.getTmdbKey(context).isNotBlank()) {
+            val (t, y) = cleanTitle(rawTitle)
+            if (hintPending(context, keyOf(t, y)) != null) return true
+        }
         val info = peek(context, rawTitle)
         if (info == null) return !isKnownMissing(context, rawTitle)
         return AppPrefs.getTmdbKey(context).isNotBlank() && (!info.tmdbChecked || (info.source == "tmdb" && info.people.isEmpty()))
@@ -274,8 +335,17 @@ object MovieInfo {
             waiting[key] = mutableListOf(onDone)
         }
         pool.execute {
-            val info = try { search(title, year, tmdbKey) } catch (e: Exception) { null }
-            store(appContext, key, info, tmdbKey.isNotBlank())
+            // Con enlace de IMDb/TMDb en el mensaje: esa ficha exacta. Si no hay enlace, o no sale, la búsqueda de siempre.
+            var info: Info? = null
+            var viaHint = false
+            val token = if (tmdbKey.isNotBlank()) hintPending(appContext, key) else null
+            if (token != null) {
+                val (reached, found) = try { byHint(tmdbKey, token) } catch (e: Exception) { false to null }
+                if (reached) hintPrefs(appContext).edit().putString(key, token).apply()
+                if (found != null) { info = found.copy(tmdbChecked = true); viaHint = true }
+            }
+            if (info == null) info = try { search(title, year, tmdbKey) } catch (e: Exception) { null }
+            store(appContext, key, info, tmdbKey.isNotBlank(), manual = viaHint)
             val callbacks = synchronized(waiting) { waiting.remove(key) } ?: emptyList()
             for (cb in callbacks) {
                 try { cb(info) } catch (e: Exception) { }
