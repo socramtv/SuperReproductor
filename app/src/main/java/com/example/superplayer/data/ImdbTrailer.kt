@@ -63,30 +63,59 @@ object ImdbTrailer {
         return null
     }
 
-    /** URL directa (mp4 o HLS) del tráiler, o null. Llamar fuera del hilo principal. */
+    @Volatile var lastError: String = ""
+
+    private val RE_VI = Regex("""/video/(vi\d{5,12})""")
+    private val RE_MP4 = Regex("""https:(?:\\?/){2}imdb-video\.media-imdb\.com(?:\\?/)[^"'\s<>]*?\.mp4[^"'\s<>]*""")
+    private val RE_TT = Regex("""/title/(tt\d{6,10})""")
+
+    private fun unescape(u: String) = u.replace("\\u0026", "&").replace("\\/", "/").replace("&amp;", "&")
+
+    private fun findIdByPage(title: String): String? {
+        val body = get("https://www.imdb.com/es-es/find/?q=" + URLEncoder.encode(title, "UTF-8") + "&s=tt&ttype=ft") ?: return null
+        return RE_TT.find(body)?.groupValues?.get(1)
+    }
+
+    /** Página de la ficha -> primer /video/vi…; página del vídeo -> URL .mp4 firmada (viene dentro de la página). */
+    private fun viaPages(id: String): String? {
+        val main = get("https://www.imdb.com/es-es/title/$id/") ?: run { lastError = "ficha IMDb no accesible"; return null }
+        val vi = RE_VI.find(main)?.groupValues?.get(1) ?: run { lastError = "sin vídeo en la ficha de IMDb"; return null }
+        val vpage = get("https://www.imdb.com/es-es/video/$vi/") ?: run { lastError = "página del vídeo no accesible"; return null }
+        val m = RE_MP4.find(vpage) ?: run { lastError = "sin .mp4 en la página del vídeo"; return null }
+        return unescape(m.value)
+    }
+
+    private fun viaGraphql(id: String): String? {
+        val q = "{ title(id: \"$id\") { primaryVideos(first: 5) { edges { node { playbackURLs { mimeType url } } } } } }"
+        val body = post("https://api.graphql.imdb.com/", JSONObject().put("query", q).toString()) ?: return null
+        val edges = JSONObject(body).optJSONObject("data")?.optJSONObject("title")
+            ?.optJSONObject("primaryVideos")?.optJSONArray("edges") ?: return null
+        var hls: String? = null
+        for (i in 0 until edges.length()) {
+            val urls = edges.optJSONObject(i)?.optJSONObject("node")?.optJSONArray("playbackURLs") ?: continue
+            for (j in 0 until urls.length()) {
+                val u = urls.optJSONObject(j) ?: continue
+                val link = u.optString("url").ifEmpty { null } ?: continue
+                if (link.contains(".mp4", true)) return link
+                if (hls == null && link.contains(".m3u8", true)) hls = link
+            }
+        }
+        return hls
+    }
+
+    /** URL directa (mp4 o HLS) del tráiler, o null (el motivo queda en [lastError]). Llamar fuera del hilo principal. */
     fun resolve(titles: List<String>, year: String?): String? {
+        lastError = ""
         val ck = norm(titles.firstOrNull().orEmpty()) + "|" + year
         cache[ck]?.let { return it }
         return try {
-            val id = findId(titles, year) ?: return null
-            val q = "{ title(id: \"$id\") { primaryVideos(first: 5) { edges { node { playbackURLs { mimeType url } } } } } }"
-            val body = post("https://api.graphql.imdb.com/", JSONObject().put("query", q).toString()) ?: return null
-            val edges = JSONObject(body).optJSONObject("data")?.optJSONObject("title")
-                ?.optJSONObject("primaryVideos")?.optJSONArray("edges") ?: return null
-            var hls: String? = null
-            for (i in 0 until edges.length()) {
-                val urls = edges.optJSONObject(i)?.optJSONObject("node")?.optJSONArray("playbackURLs") ?: continue
-                var mp4: String? = null
-                for (j in 0 until urls.length()) {
-                    val u = urls.optJSONObject(j) ?: continue
-                    val link = u.optString("url").ifEmpty { null } ?: continue
-                    val mime = u.optString("mimeType")
-                    if (mime.contains("mp4", true) || link.contains(".mp4", true)) { if (mp4 == null) mp4 = link }
-                    else if (hls == null && (mime.contains("mpegurl", true) || link.contains(".m3u8", true))) hls = link
-                }
-                if (mp4 != null) { cache[ck] = mp4; return mp4 }
-            }
-            hls?.also { cache[ck] = it }
-        } catch (e: Exception) { null }
+            val id = (try { findId(titles, year) } catch (e: Exception) { null })
+                ?: (try { titles.firstOrNull { it.isNotBlank() }?.let { findIdByPage(it) } } catch (e: Exception) { null })
+                ?: run { lastError = "película no encontrada en IMDb"; return null }
+            val url = (try { viaPages(id) } catch (e: Exception) { lastError = "página: " + e.javaClass.simpleName; null })
+                ?: (try { viaGraphql(id) } catch (e: Exception) { null })
+            if (url != null) { cache[ck] = url; lastError = "" } else if (lastError.isEmpty()) lastError = "sin tráiler en IMDb"
+            url
+        } catch (e: Exception) { lastError = e.javaClass.simpleName; null }
     }
 }

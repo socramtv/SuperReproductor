@@ -4664,7 +4664,7 @@ class TelegramAccountActivity : AppCompatActivity() {
             val url = com.example.superplayer.data.ImdbTrailer.resolve(listOfNotNull(info.originalTitle, info.title), info.year)
             runOnUiThread {
                 if (isFinishing || isDestroyed || !dialog.isShowing) return@runOnUiThread
-                if (url == null) { fallback(); return@runOnUiThread }
+                if (url == null) { android.widget.Toast.makeText(this, "Tráiler IMDb: " + com.example.superplayer.data.ImdbTrailer.lastError, android.widget.Toast.LENGTH_LONG).show(); fallback(); return@runOnUiThread }
                 val exo = try { androidx.media3.exoplayer.ExoPlayer.Builder(this).build() } catch (e: Exception) { fallback(); return@runOnUiThread }
                 val pv = androidx.media3.ui.PlayerView(this).apply {
                     useController = false
