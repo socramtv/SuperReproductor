@@ -1763,7 +1763,7 @@ class TelegramAccountActivity : AppCompatActivity() {
                 } else list.sortedBy { it.messageId }
                 val img = pairedByLeader[m.messageId]
                 val thumb = img?.thumbId?.takeIf { it != 0 } ?: m.thumbId
-                val q = if (options.any { isMovieFile(it) }) (k?.let { groupName[it] } ?: cleanName(titleOf(m))).takeIf { it.length >= 2 }.orEmpty() else ""
+                val q = if (options.any { isMovieFile(it) }) withLink((k?.let { groupName[it] } ?: cleanName(titleOf(m))), m).takeIf { it.length >= 2 }.orEmpty() else ""
                 val fav = options.any { TelegramAccountPrefs.isVideoFavorite(this, it.chatId, it.messageId) }
                 val badge = (if (options.size > 1) "▶ ×${options.size}" else "▶") + (if (fav) " ★" else "") + (if (options.all { isSeen(it) }) " ✓" else "")
                 items.add(MediaItem(key = "${m.messageId}:vid", select = options, caption = (if (q.isNotEmpty()) q else caption.ifEmpty { m.fileName.orEmpty() }), meta = date, thumbFileId = thumb,
@@ -3285,7 +3285,7 @@ class TelegramAccountActivity : AppCompatActivity() {
                 name = ep.series
                 seenKey = "s:$nk:${ep.season}x${ep.episode}"
             } else {
-                val t = libTitle(m)
+                val t = withLink(libTitle(m), m)
                 val nk = nameKey(t)
                 key = if (nk.length >= 2) "m:$nk" else "id${m.chatId}:${m.messageId}"
                 name = t
@@ -3306,7 +3306,7 @@ class TelegramAccountActivity : AppCompatActivity() {
                 val m = e.message
                 val ep = epOf(m)
                 val name = if (ep != null) "${ep.series} ${ep.season}x${"%02d".format(ep.episode)}" else libTitle(m).ifEmpty { titleOf(m) }
-                val q = (ep?.series ?: libTitle(m)).takeIf { it.length >= 2 }.orEmpty() // para la carátula de TMDb, como en la ficha
+                val q = withLink(ep?.series ?: libTitle(m), m).takeIf { it.length >= 2 }.orEmpty() // para la carátula de TMDb, como en la ficha
                 val epTag = if (ep != null) "${ep.season}x${"%02d".format(ep.episode)} · " else ""
                 items.add(MediaItem(key = "cont:${e.key}", select = listOf(m), caption = name,
                     meta = epTag + getString(R.string.tg_continue_label), thumbFileId = e.thumb,
