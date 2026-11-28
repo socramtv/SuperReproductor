@@ -74,6 +74,10 @@ object EpgRepository {
      * cada vez que se carga una lista sin problema: si es la misma URL de
      * siempre, no vuelve a descargar nada.
      */
+    /** Separa una o varias URLs de guía (por saltos de línea o por comas seguidas de http/https). */
+    fun splitUrls(raw: String): List<String> =
+        raw.split(Regex("""[\r\n]+|,\s*(?=https?://)""")).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+
     fun load(epgUrl: String?, onLoaded: (() -> Unit)? = null) {
         val url = epgUrl?.trim()
         if (url == null || url.isEmpty()) return
@@ -89,7 +93,16 @@ object EpgRepository {
             // Prioridad baja: que analizar la guía no frene la pantalla mientras se abre la app.
             try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND) } catch (e: Exception) { }
             try {
-                val parsed = fetchAndParse(url)
+                // Varias guías (separadas por saltos de línea o comas): se descargan todas y se juntan por canal;
+                // si un canal sale en varias se queda con la primera que lo trae. Las que fallen se ignoran.
+                val merged = LinkedHashMap<String, List<Programme>>()
+                var failures = 0
+                val urls = splitUrls(url)
+                for (u in urls) {
+                    try { for ((k, v) in fetchAndParse(u)) merged.putIfAbsent(k, v) } catch (e: Exception) { failures++ }
+                }
+                if (urls.isEmpty() || failures == urls.size) throw java.io.IOException("sin guía")
+                val parsed: Map<String, List<Programme>> = merged
                 byChannel = parsed
                 loadedUrl = url
                 val callbacks = synchronized(loadedCallbacks) {

@@ -2002,3 +2002,6 @@ La lista de servidores reconocidos (y sus espejos) se amplía mucho: doodstream/
 - Vista previa del tráiler: ahora carga la página de incrustado de YouTube con `Referer` (sin él YouTube da el error 153), oculta sus controles y se muestra solo cuando el vídeo suena. Logos: el español va siempre primero y la caché de logos se renueva.
 
 - **Tráiler en la ficha:** «Ver tráiler» abre el tráiler de YouTube en el navegador integrado de la app. La cabecera muestra ~10 s del propio vídeo (sin sonido).
+
+## Varias guías EPG en una lista
+Una lista puede traer **varias guías** a la vez: en `url-tvg` del M3U varias URLs separadas por comas, o en `epgUrl` (JSON) un texto con comas o un array: `"epgUrl": ["https://a/guia.xml.gz", "https://b/guia.json"]`. La app descarga todas, las junta por `tvg-id` (si un canal sale en varias, usa la primera que lo trae) e ignora las que fallen. Antes solo se usaba la primera.

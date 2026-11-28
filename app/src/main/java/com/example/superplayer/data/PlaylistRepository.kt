@@ -115,11 +115,7 @@ object PlaylistRepository {
         // EPG (opcional): solo disponible cuando la raíz es un objeto (el
         // formato en array no tiene un sitio a nivel de raíz para ponerlo).
         val epgUrl = rootObject?.let { root ->
-            root.optString("epgUrl")
-                .ifBlank { root.optString("epg_url") }
-                .ifBlank { root.optString("url-tvg") }
-                .ifBlank { root.optString("xmltv") }
-                .takeIf { it.isNotBlank() }
+            listOf("epgUrl", "epg_url", "url-tvg", "xmltv").map { epgField(root, it) }.firstOrNull { it.isNotBlank() }
         }
 
         val categories = ArrayList<Category>(categoriesJson.length())
@@ -334,6 +330,16 @@ object PlaylistRepository {
 
     // ---------- Listas públicas tipo tdtchannels.com ----------
 
+    /** Campo de guía EPG de la raíz: texto (una o varias URLs separadas por comas) o array de URLs; las junta con saltos de línea. */
+    private fun epgField(root: JSONObject, key: String): String {
+        val v = root.opt(key)
+        return when (v) {
+            is JSONArray -> (0 until v.length()).mapNotNull { v.optString(it).trim().takeIf { u -> u.isNotBlank() } }.joinToString("\n")
+            is String -> v.trim()
+            else -> ""
+        }
+    }
+
     /**
      * Formato de listas públicas como las que sirve tdtchannels.com en su
      * carpeta "lists" (radio.json, y probablemente otras del mismo estilo):
@@ -516,7 +522,8 @@ object PlaylistRepository {
         if (groupsJson != null) for (i in 0 until groupsJson.length()) groupsJson.optJSONObject(i)?.let { walk(it, "") }
 
         val categories = byName.filter { it.value.isNotEmpty() }.map { Category(it.key, it.value) }
-        val epgUrl = root.optStringOrNull("epgUrl") ?: root.optStringOrNull("epg_url") ?: (root.opt("epg") as? String)?.takeIf { it.startsWith("http") }
+        val epgUrl = listOf("epgUrl", "epg_url").map { epgField(root, it) }.firstOrNull { it.isNotBlank() }
+            ?: (root.opt("epg") as? String)?.takeIf { it.startsWith("http") }
         return PlaylistData(categories, epgUrl = epgUrl)
     }
 
@@ -598,9 +605,9 @@ object PlaylistRepository {
 
             if (line.startsWith("#EXTM3U", ignoreCase = true)) {
                 // "url-tvg"/"x-tvg-url": la guía EPG (XMLTV) de toda la lista.
-                // Si trae varias separadas por comas, nos quedamos con la primera.
+                // Si trae varias separadas por comas, se guardan todas (EpgRepository las junta).
                 epgUrl = (extractAttr(line, "url-tvg") ?: extractAttr(line, "x-tvg-url"))
-                    ?.substringBefore(',')?.trim()?.takeIf { it.isNotBlank() }
+                    ?.trim()?.takeIf { it.isNotBlank() }
                 continue
             }
 
