@@ -1,0 +1,92 @@
+package com.example.superplayer.data
+
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.text.Normalizer
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Tráiler de IMDb (vídeo propio de IMDb, no de YouTube): se reproduce con ExoPlayer, así que vale también en TV.
+ * No hay API oficial: se busca el «tt…» con el buscador de sugerencias y se pide la URL a su GraphQL. Todo es best-effort.
+ */
+object ImdbTrailer {
+    private val cache = ConcurrentHashMap<String, String>()
+
+    private fun norm(s: String) = Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD)
+        .replace(Regex("\\p{M}+"), "").replace(Regex("[^a-z0-9]+"), " ").trim()
+
+    private fun get(url: String): String? {
+        val c = URL(url).openConnection() as HttpURLConnection
+        return try {
+            c.connectTimeout = 8_000; c.readTimeout = 8_000
+            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
+            c.setRequestProperty("Accept-Language", "es-ES,es;q=0.9,en;q=0.8")
+            if (c.responseCode !in 200..299) null else c.inputStream.bufferedReader().use { it.readText() }
+        } finally { c.disconnect() }
+    }
+
+    private fun post(url: String, json: String): String? {
+        val c = URL(url).openConnection() as HttpURLConnection
+        return try {
+            c.connectTimeout = 8_000; c.readTimeout = 10_000
+            c.requestMethod = "POST"; c.doOutput = true
+            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
+            c.setRequestProperty("Content-Type", "application/json")
+            c.outputStream.use { it.write(json.toByteArray()) }
+            if (c.responseCode !in 200..299) null else c.inputStream.bufferedReader().use { it.readText() }
+        } finally { c.disconnect() }
+    }
+
+    private fun findId(titles: List<String>, year: String?): String? {
+        for (t in titles.filter { it.isNotBlank() }.distinct()) {
+            val n = norm(t)
+            if (n.isEmpty()) continue
+            val q = URLEncoder.encode(t.trim().lowercase(), "UTF-8").replace("+", "%20")
+            val body = get("https://v2.sg.media-imdb.com/suggestion/${n.first()}/$q.json") ?: continue
+            val arr = JSONObject(body).optJSONArray("d") ?: continue
+            var fallback: String? = null
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val id = o.optString("id")
+                if (!id.startsWith("tt")) continue
+                val kind = o.optString("qid")
+                if (kind.isNotEmpty() && kind !in setOf("movie", "tvSeries", "tvMiniSeries", "tvMovie", "video")) continue
+                val ok = norm(o.optString("l")) == n
+                val yOk = year.isNullOrBlank() || o.optInt("y").toString() == year
+                if (ok && yOk) return id
+                if (ok && fallback == null) fallback = id
+            }
+            if (fallback != null) return fallback
+        }
+        return null
+    }
+
+    /** URL directa (mp4 o HLS) del tráiler, o null. Llamar fuera del hilo principal. */
+    fun resolve(titles: List<String>, year: String?): String? {
+        val ck = norm(titles.firstOrNull().orEmpty()) + "|" + year
+        cache[ck]?.let { return it }
+        return try {
+            val id = findId(titles, year) ?: return null
+            val q = "{ title(id: \"$id\") { primaryVideos(first: 5) { edges { node { playbackURLs { mimeType url } } } } } }"
+            val body = post("https://api.graphql.imdb.com/", JSONObject().put("query", q).toString()) ?: return null
+            val edges = JSONObject(body).optJSONObject("data")?.optJSONObject("title")
+                ?.optJSONObject("primaryVideos")?.optJSONArray("edges") ?: return null
+            var hls: String? = null
+            for (i in 0 until edges.length()) {
+                val urls = edges.optJSONObject(i)?.optJSONObject("node")?.optJSONArray("playbackURLs") ?: continue
+                var mp4: String? = null
+                for (j in 0 until urls.length()) {
+                    val u = urls.optJSONObject(j) ?: continue
+                    val link = u.optString("url").ifEmpty { null } ?: continue
+                    val mime = u.optString("mimeType")
+                    if (mime.contains("mp4", true) || link.contains(".mp4", true)) { if (mp4 == null) mp4 = link }
+                    else if (hls == null && (mime.contains("mpegurl", true) || link.contains(".m3u8", true))) hls = link
+                }
+                if (mp4 != null) { cache[ck] = mp4; return mp4 }
+            }
+            hls?.also { cache[ck] = it }
+        } catch (e: Exception) { null }
+    }
+}

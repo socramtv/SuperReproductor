@@ -2008,3 +2008,6 @@ Una lista puede traer **varias guías** a la vez: en `url-tvg` del M3U varias UR
 
 ## Fichas con enlace de IMDb o TMDb
 Si el mensaje del vídeo en Telegram lleva un enlace de **IMDb** (`imdb.com/title/tt1234567`, también con `m.` o con prefijo de idioma como `/es/` o `/es-es/`) o de **TMDb** (`themoviedb.org/movie/123` o `/tv/123`), la ficha sale de esa película exacta (vía TMDb, hace falta la clave de TMDb) en vez de buscar por el título. Si trae los dos, manda el de TMDb. Si no hay enlace, o no se encuentra, se busca como siempre. Una ficha ya guardada se vuelve a pedir una vez cuando aparece un enlace nuevo.
+
+## Tráiler de IMDb en TV
+En TV (donde el WebView de YouTube no se ve) la ficha busca el tráiler en IMDb (vídeo propio, sin YouTube) y lo reproduce con ExoPlayer, con sonido, ~20 s. No hay API oficial: se busca el «tt…» por título/año y se pide la URL a su GraphQL. Si falla, se usa el avance silencioso de la película de siempre. En el móvil sigue el tráiler de YouTube.

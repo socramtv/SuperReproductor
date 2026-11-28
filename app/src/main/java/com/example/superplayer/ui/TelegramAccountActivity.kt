@@ -2861,7 +2861,8 @@ class TelegramAccountActivity : AppCompatActivity() {
         dialog.show()
         playBtn.requestFocus()
         val fallbackPreview = { attachPreview(header, dialog, playTarget?.third ?: options.firstOrNull { it.fileId != null && it.size > 0 }) }
-        if (!trailerKey.isNullOrBlank()) attachTrailerPreview(header, dialog, trailerKey, fallbackPreview) else fallbackPreview()
+        if (isTvDevice && info != null) attachImdbPreview(header, dialog, info, fallbackPreview)
+        else if (!trailerKey.isNullOrBlank()) attachTrailerPreview(header, dialog, trailerKey, fallbackPreview) else fallbackPreview()
         applyLogo(info?.title ?: query, info?.year, if (info != null) info.isTv else null, titleTv, logoIv, dialog)
     }
 
@@ -4655,6 +4656,57 @@ class TelegramAccountActivity : AppCompatActivity() {
         dialog.setOnDismissListener { release() }
     }
 
+
+    /** TV: tráiler de IMDb (vídeo propio, sin WebView) con ExoPlayer, con sonido, ~20 s desde el segundo 3. Si no se consigue, `fallback`. */
+    private fun attachImdbPreview(header: android.widget.FrameLayout, dialog: android.app.Dialog, info: MovieInfo.Info, fallback: () -> Unit) {
+        if (!previewOn()) { fallback(); return }
+        Thread {
+            val url = com.example.superplayer.data.ImdbTrailer.resolve(listOfNotNull(info.originalTitle, info.title), info.year)
+            runOnUiThread {
+                if (isFinishing || isDestroyed || !dialog.isShowing) return@runOnUiThread
+                if (url == null) { fallback(); return@runOnUiThread }
+                val exo = try { androidx.media3.exoplayer.ExoPlayer.Builder(this).build() } catch (e: Exception) { fallback(); return@runOnUiThread }
+                val pv = androidx.media3.ui.PlayerView(this).apply {
+                    useController = false
+                    resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                    setShutterBackgroundColor(0x00000000)
+                    alpha = 0f
+                    player = exo
+                }
+                header.addView(pv, 1, android.widget.FrameLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT))
+                val h = android.os.Handler(android.os.Looper.getMainLooper())
+                var released = false
+                var shown = false
+                fun release() {
+                    if (released) return
+                    released = true
+                    h.removeCallbacksAndMessages(null)
+                    try { exo.release() } catch (e: Exception) { }
+                }
+                exo.setMediaItem(androidx.media3.common.MediaItem.fromUri(url))
+                exo.addListener(object : androidx.media3.common.Player.Listener {
+                    override fun onRenderedFirstFrame() {
+                        shown = true
+                        pv.animate().alpha(1f).setDuration(500).start()
+                        h.postDelayed({
+                            if (!released) pv.animate().alpha(0f).setDuration(600).withEndAction { release(); pv.visibility = View.GONE }.start()
+                        }, 20_000)
+                    }
+                    override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                        pv.visibility = View.GONE; release()
+                        if (!shown && dialog.isShowing) fallback()
+                    }
+                })
+                exo.seekTo(3_000)
+                exo.prepare()
+                exo.playWhenReady = true
+                h.postDelayed({ if (!shown) { release(); pv.visibility = View.GONE; if (dialog.isShowing) fallback() } }, 15_000)
+                h.postDelayed({ release(); pv.visibility = View.GONE }, 60_000)
+                dialog.setOnDismissListener { release() }
+            }
+        }.start()
+    }
 
     /** Tráiler de YouTube en la cabecera de la ficha (librería android-youtube-player): ~10 s con sonido desde el segundo 3. Si falla, avisa y usa `fallback`. */
     private fun attachTrailerPreview(header: android.widget.FrameLayout, dialog: android.app.Dialog, key: String, fallback: () -> Unit) {
