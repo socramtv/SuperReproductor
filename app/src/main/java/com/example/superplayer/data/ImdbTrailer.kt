@@ -82,7 +82,7 @@ object ImdbTrailer {
         val main = get("https://www.imdb.com/title/$id/") ?: get("https://www.imdb.com/es-es/title/$id/")
             ?: run { lastError = "ficha IMDb no accesible"; return null }
         val vis = RE_VI_ANY.findAll(main).map { it.groupValues[1] }.distinct().take(4).toList()
-        if (vis.isEmpty()) { lastError = "sin vídeo en la ficha de IMDb"; return null }
+        if (vis.isEmpty()) { lastError = "sin vídeo en la ficha de IMDb v2 ($id, ${main.length / 1000} kB, " + (if (main.contains("primaryVideos")) "con" else "sin") + " primaryVideos)"; return null }
         for (vi in vis) {
             val vpage = try { get("https://www.imdb.com/video/$vi/") ?: get("https://www.imdb.com/es-es/video/$vi/") } catch (e: Exception) { null } ?: continue
             val m = RE_MP4.find(vpage) ?: continue
