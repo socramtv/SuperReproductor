@@ -142,7 +142,7 @@ object MovieInfo {
     // Enlaces de IMDb / TMDb en el mensaje: ficha exacta en vez de buscar por título
     // -----------------------------------------------------------------
 
-    private val RE_HINT_IMDB = Regex("""imdb\.com/(?:[a-z]{2}/)?title/(tt\d{6,10})""", RegexOption.IGNORE_CASE)
+    private val RE_HINT_IMDB = Regex("""imdb\.com/(?:[^/\s]+/)?title/(tt\d{6,10})""", RegexOption.IGNORE_CASE)
     private val RE_HINT_TMDB = Regex("""themoviedb\.org/(movie|tv)/(\d+)""", RegexOption.IGNORE_CASE)
     /** clave de caché -> "tt1234567" | "movie:123" | "tv:123" (en memoria; se vuelve a registrar al recorrer los mensajes). */
     private val hints = java.util.concurrent.ConcurrentHashMap<String, String>()

@@ -2342,8 +2342,7 @@ class TelegramAccountActivity : AppCompatActivity() {
     private fun bubbleQuery(m: TgMessage): String {
         if (m.kind != "video" && !(m.kind == "document" && looksLikeMedia(m))) return ""
         if (!isVideoMsg(m) || !isMovieFile(m)) return ""
-        val q = epOf(m)?.series ?: libTitle(m)
-        noteLinkOf(q, m)
+        val q = withLink(epOf(m)?.series ?: libTitle(m), m)
         return q.takeIf { it.length >= 2 }.orEmpty()
     }
 
@@ -3468,18 +3467,24 @@ class TelegramAccountActivity : AppCompatActivity() {
     }
 
     /** Título para buscar la ficha de un vídeo del buscador: nombre de la serie o título limpio de la película. */
-    private fun searchTitle(m: TgMessage): String = (epOf(m)?.series ?: libTitle(m)).also { noteLinkOf(it, m) }
+    private fun searchTitle(m: TgMessage): String = withLink(epOf(m)?.series ?: libTitle(m), m)
 
-    /** Si el mensaje trae un enlace de IMDb o TMDb, se apunta para que la ficha salga de ese enlace y no de buscar por título. */
-    private fun noteLinkOf(title: String, m: TgMessage) {
-        if (title.length < 2) return
+    /**
+     * Si el mensaje trae un enlace de IMDb o TMDb, se apunta para que la ficha salga de ese enlace y no de buscar por título.
+     * Si el vídeo no tiene un título útil (por ejemplo, solo el enlace), el propio identificador del enlace hace de título.
+     */
+    private fun withLink(title: String, m: TgMessage): String {
         val t = m.text
         val hasLink = m.links.isNotEmpty() || m.linkSpans.isNotEmpty() || t.contains("imdb.com", true) || t.contains("themoviedb.org", true)
-        if (!hasLink) return
+        if (!hasLink) return title
         val all = StringBuilder(t)
         for (l in m.links) all.append(' ').append(l)
         for (sp in m.linkSpans) all.append(' ').append(sp.url)
-        MovieInfo.noteLink(title, all.toString())
+        val text = all.toString()
+        val token = MovieInfo.hintFromText(text) ?: return title
+        val use = if (title.trim().length < 2) token else title
+        MovieInfo.noteLink(use, text)
+        return use
     }
 
     /** ¿Encaja este título (con la fecha de su mensaje más reciente, en segundos) con los filtros activos? */
