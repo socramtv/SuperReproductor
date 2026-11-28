@@ -21,7 +21,7 @@ object ImdbTrailer {
         val c = URL(url).openConnection() as HttpURLConnection
         return try {
             c.connectTimeout = 8_000; c.readTimeout = 8_000
-            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
+            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36")
             c.setRequestProperty("Accept-Language", "es-ES,es;q=0.9,en;q=0.8")
             if (c.responseCode !in 200..299) null else c.inputStream.bufferedReader().use { it.readText() }
         } finally { c.disconnect() }
@@ -32,7 +32,7 @@ object ImdbTrailer {
         return try {
             c.connectTimeout = 8_000; c.readTimeout = 10_000
             c.requestMethod = "POST"; c.doOutput = true
-            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
+            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36")
             c.setRequestProperty("Content-Type", "application/json")
             c.outputStream.use { it.write(json.toByteArray()) }
             if (c.responseCode !in 200..299) null else c.inputStream.bufferedReader().use { it.readText() }
@@ -67,6 +67,7 @@ object ImdbTrailer {
 
     private val RE_VI = Regex("""/video/(vi\d{5,12})""")
     private val RE_MP4 = Regex("""https:(?:\\?/){2}imdb-video\.media-imdb\.com(?:\\?/)[^"'\s<>]*?\.mp4[^"'\s<>]*""")
+    private val RE_VI_ANY = Regex("""(?:/video/|")(vi\d{6,12})(?=[/"?\\])""")
     private val RE_TT = Regex("""/title/(tt\d{6,10})""")
 
     private fun unescape(u: String) = u.replace("\\u0026", "&").replace("\\/", "/").replace("&amp;", "&")
@@ -76,13 +77,19 @@ object ImdbTrailer {
         return RE_TT.find(body)?.groupValues?.get(1)
     }
 
-    /** Página de la ficha -> primer /video/vi…; página del vídeo -> URL .mp4 firmada (viene dentro de la página). */
+    /** Página de la ficha -> identificadores vi… (enlaces o datos incrustados); página del vídeo -> URL .mp4 firmada. */
     private fun viaPages(id: String): String? {
-        val main = get("https://www.imdb.com/es-es/title/$id/") ?: run { lastError = "ficha IMDb no accesible"; return null }
-        val vi = RE_VI.find(main)?.groupValues?.get(1) ?: run { lastError = "sin vídeo en la ficha de IMDb"; return null }
-        val vpage = get("https://www.imdb.com/es-es/video/$vi/") ?: run { lastError = "página del vídeo no accesible"; return null }
-        val m = RE_MP4.find(vpage) ?: run { lastError = "sin .mp4 en la página del vídeo"; return null }
-        return unescape(m.value)
+        val main = get("https://www.imdb.com/title/$id/") ?: get("https://www.imdb.com/es-es/title/$id/")
+            ?: run { lastError = "ficha IMDb no accesible"; return null }
+        val vis = RE_VI_ANY.findAll(main).map { it.groupValues[1] }.distinct().take(4).toList()
+        if (vis.isEmpty()) { lastError = "sin vídeo en la ficha de IMDb"; return null }
+        for (vi in vis) {
+            val vpage = try { get("https://www.imdb.com/video/$vi/") ?: get("https://www.imdb.com/es-es/video/$vi/") } catch (e: Exception) { null } ?: continue
+            val m = RE_MP4.find(vpage) ?: continue
+            return unescape(m.value)
+        }
+        lastError = "sin .mp4 en la página del vídeo"
+        return null
     }
 
     private fun viaGraphql(id: String): String? {
