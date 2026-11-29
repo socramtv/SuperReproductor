@@ -101,6 +101,7 @@ object MatchGuide {
             setPadding(0, 0, 0, dp(10))
         })
         var lastLeague = ""
+        val firstRow = ArrayList<View>()
         for (m in matches) {
             if (m.league != lastLeague) {
                 lastLeague = m.league
@@ -117,14 +118,27 @@ object MatchGuide {
             val row = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = GradientDrawable().apply {
+                val normalBg = GradientDrawable().apply {
                     cornerRadius = dp(14).toFloat()
                     setColor(if (live) 0x2236C76F else 0x1AFFFFFF)
                     setStroke(dp(1), if (live) 0x6636C76F else 0x22FFFFFF)
                 }
+                // Foco (mando de TV): borde blanco grueso, fondo más claro y un poco más grande.
+                val focusBg = GradientDrawable().apply {
+                    cornerRadius = dp(14).toFloat()
+                    setColor(if (live) 0x6636C76F else 0x55FFFFFF)
+                    setStroke(dp(4), Color.WHITE)
+                }
+                background = normalBg
                 setPadding(dp(12), dp(10), dp(12), dp(10))
                 isFocusable = true
                 isClickable = true
+                onFocusChangeListener = View.OnFocusChangeListener { v, has ->
+                    v.background = if (has) focusBg else normalBg
+                    v.animate().scaleX(if (has) 1.025f else 1f).scaleY(if (has) 1.025f else 1f).setDuration(120).start()
+                }
+                tag = if (live) "live" else ""
+                firstRow.add(this)
                 setOnClickListener {
                     when {
                         chans.isEmpty() -> Toast.makeText(activity, R.string.matchguide_no_channel, Toast.LENGTH_LONG).show()
@@ -184,6 +198,13 @@ object MatchGuide {
                 text = "✕"; textSize = 18f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
                 background = GradientDrawable().apply { cornerRadius = dp(20).toFloat(); setColor(0x99000000.toInt()) }
                 isFocusable = true; isClickable = true
+                onFocusChangeListener = View.OnFocusChangeListener { v, has ->
+                    v.background = GradientDrawable().apply {
+                        cornerRadius = dp(20).toFloat()
+                        setColor(if (has) 0xFFE53935.toInt() else 0x99000000.toInt())
+                        if (has) setStroke(dp(3), Color.WHITE)
+                    }
+                }
                 setOnClickListener { dialog.dismiss() }
             }, android.widget.FrameLayout.LayoutParams(dp(40), dp(40), Gravity.TOP or Gravity.END).apply { setMargins(0, dp(10), dp(10), 0) })
         }
@@ -194,6 +215,9 @@ object MatchGuide {
             setDimAmount(0.75f)
         }
         dialog.show()
+        // Foco inicial: el primer partido (preferiblemente uno en directo con canal) para que el mando tenga dónde empezar.
+        if (activity.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK))
+            (firstRow.firstOrNull { it.tag == "live" } ?: firstRow.firstOrNull())?.requestFocus()
     }
 
     private fun play(activity: AppCompatActivity, list: List<Stream>, index: Int) {
