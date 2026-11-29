@@ -188,7 +188,7 @@ object ImdbTrailer {
                                 if (!done && stage == 0 && href.startsWith("http")) { stage = 1; wv.loadUrl(href) }
                             }
                         } else {
-                            wv.evaluateJavascript("(function(){try{var b=document.querySelector('.jw-icon-display,.jw-display-icon-container,button.jw-icon-playback,[aria-label*=\\"Reproducir\\"],[aria-label*=\\"Play\\"]');if(b)b.click();}catch(e){}var v=document.querySelector('video');if(!v)return '#novideo';try{v.muted=true;var p=v.play();if(p&&p.catch)p.catch(function(){});}catch(e){}var s=v.currentSrc||v.src;return s?s:'#nosrc'})()") { r ->
+                            wv.evaluateJavascript("""(function(){try{var b=document.querySelector('.jw-icon-display,.jw-display-icon-container,button.jw-icon-playback,[aria-label*="Reproducir"],[aria-label*="Play"]');if(b)b.click();}catch(e){}var v=document.querySelector('video');if(!v)return '#novideo';try{v.muted=true;var p=v.play();if(p&&p.catch)p.catch(function(){});}catch(e){}var s=v.currentSrc||v.src;return s?s:'#nosrc'})()""") { r ->
                                 val src = clean(r)
                                 dbg = if (src.startsWith("#")) src else "con src"
                                 if (!done && src.startsWith("http") && src.contains(".mp4")) finish(src)
