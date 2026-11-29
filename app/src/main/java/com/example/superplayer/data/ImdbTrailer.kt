@@ -151,6 +151,7 @@ object ImdbTrailer {
             main.post {
                 val wv = try { WebView(ctx) } catch (e: Throwable) { lastError = "sin WebView"; cb(null); return@post }
                 var done = false
+                var dbg = ""
                 var stage = 0 // 0 = ficha, 1 = página del vídeo
                 fun finish(url: String?) {
                     if (done) return
@@ -161,6 +162,8 @@ object ImdbTrailer {
                     try { wv.stopLoading(); wv.destroy() } catch (e: Exception) { }
                     cb(url)
                 }
+                wv.measure(android.view.View.MeasureSpec.makeMeasureSpec(1280, android.view.View.MeasureSpec.EXACTLY), android.view.View.MeasureSpec.makeMeasureSpec(720, android.view.View.MeasureSpec.EXACTLY))
+                wv.layout(0, 0, 1280, 720)
                 wv.settings.javaScriptEnabled = true
                 wv.settings.domStorageEnabled = true
                 wv.settings.mediaPlaybackRequiresUserGesture = false
@@ -185,8 +188,9 @@ object ImdbTrailer {
                                 if (!done && stage == 0 && href.startsWith("http")) { stage = 1; wv.loadUrl(href) }
                             }
                         } else {
-                            wv.evaluateJavascript("(function(){var v=document.querySelector('video');return v&&v.src?v.src:''})()") { r ->
+                            wv.evaluateJavascript("(function(){try{var b=document.querySelector('.jw-icon-display,.jw-display-icon-container,button.jw-icon-playback,[aria-label*=\\"Reproducir\\"],[aria-label*=\\"Play\\"]');if(b)b.click();}catch(e){}var v=document.querySelector('video');if(!v)return '#novideo';try{v.muted=true;var p=v.play();if(p&&p.catch)p.catch(function(){});}catch(e){}var s=v.currentSrc||v.src;return s?s:'#nosrc'})()") { r ->
                                 val src = clean(r)
+                                dbg = if (src.startsWith("#")) src else "con src"
                                 if (!done && src.startsWith("http") && src.contains(".mp4")) finish(src)
                             }
                         }
@@ -194,7 +198,7 @@ object ImdbTrailer {
                     }
                 }
                 main.postDelayed(poll, 1500)
-                main.postDelayed({ if (!done) { lastError = "tiempo agotado en IMDb (fase ${stage + 1})"; finish(null) } }, 25_000)
+                main.postDelayed({ if (!done) { lastError = "tiempo agotado en IMDb (fase ${stage + 1} $dbg)"; finish(null) } }, 25_000)
                 wv.loadUrl("https://www.imdb.com/es-es/title/$id/")
             }
         }.start()
