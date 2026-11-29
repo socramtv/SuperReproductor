@@ -4660,8 +4660,7 @@ class TelegramAccountActivity : AppCompatActivity() {
     /** TV: tráiler de IMDb (vídeo propio, sin WebView) con ExoPlayer, con sonido, ~20 s desde el segundo 3. Si no se consigue, `fallback`. */
     private fun attachImdbPreview(header: android.widget.FrameLayout, dialog: android.app.Dialog, info: MovieInfo.Info, fallback: () -> Unit) {
         if (!previewOn()) { fallback(); return }
-        Thread {
-            val url = com.example.superplayer.data.ImdbTrailer.resolve(listOfNotNull(info.originalTitle, info.title), info.year)
+        com.example.superplayer.data.ImdbTrailer.resolveWeb(this, listOfNotNull(info.originalTitle, info.title), info.year) { url ->
             runOnUiThread {
                 if (isFinishing || isDestroyed || !dialog.isShowing) return@runOnUiThread
                 if (url == null) { android.widget.Toast.makeText(this, "Tráiler IMDb: " + com.example.superplayer.data.ImdbTrailer.lastError, android.widget.Toast.LENGTH_LONG).show(); fallback(); return@runOnUiThread }
@@ -4705,7 +4704,7 @@ class TelegramAccountActivity : AppCompatActivity() {
                 h.postDelayed({ release(); pv.visibility = View.GONE }, 60_000)
                 dialog.setOnDismissListener { release() }
             }
-        }.start()
+        }
     }
 
     /** Tráiler de YouTube en la cabecera de la ficha (librería android-youtube-player): ~10 s con sonido desde el segundo 3. Si falla, avisa y usa `fallback`. */

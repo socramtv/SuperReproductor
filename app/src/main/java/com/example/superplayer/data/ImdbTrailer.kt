@@ -1,5 +1,13 @@
 package com.example.superplayer.data
 
+import android.annotation.SuppressLint
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -124,5 +132,71 @@ object ImdbTrailer {
             if (url != null) { cache[ck] = url; lastError = "" } else if (lastError.isEmpty()) lastError = "sin tráiler en IMDb"
             url
         } catch (e: Exception) { lastError = e.javaClass.simpleName; null }
+    }
+
+    /**
+     * IMDb solo sirve la página a un navegador de verdad: se carga en un WebView oculto (nunca se muestra), se coge el primer vídeo de la ficha
+     * y se lee la URL .mp4 (de la propia petición o del elemento <video>). Luego la reproduce ExoPlayer. [cb] se llama en el hilo principal.
+     */
+    @SuppressLint("SetJavaScriptEnabled")
+    fun resolveWeb(ctx: Context, titles: List<String>, year: String?, cb: (String?) -> Unit) {
+        lastError = ""
+        val main = Handler(Looper.getMainLooper())
+        val ck = norm(titles.firstOrNull().orEmpty()) + "|" + year
+        cache[ck]?.let { u -> main.post { cb(u) }; return }
+        Thread {
+            val id = (try { findId(titles, year) } catch (e: Exception) { null })
+                ?: (try { titles.firstOrNull { it.isNotBlank() }?.let { findIdByPage(it) } } catch (e: Exception) { null })
+            if (id == null) { lastError = "película no encontrada en IMDb"; main.post { cb(null) }; return@Thread }
+            main.post {
+                val wv = try { WebView(ctx) } catch (e: Throwable) { lastError = "sin WebView"; cb(null); return@post }
+                var done = false
+                var stage = 0 // 0 = ficha, 1 = página del vídeo
+                fun finish(url: String?) {
+                    if (done) return
+                    done = true
+                    main.removeCallbacksAndMessages(null)
+                    if (url != null) { cache[ck] = url; lastError = "" }
+                    else if (lastError.isEmpty()) lastError = "sin tráiler en IMDb (fase ${stage + 1})"
+                    try { wv.stopLoading(); wv.destroy() } catch (e: Exception) { }
+                    cb(url)
+                }
+                wv.settings.javaScriptEnabled = true
+                wv.settings.domStorageEnabled = true
+                wv.settings.mediaPlaybackRequiresUserGesture = false
+                wv.webViewClient = object : WebViewClient() {
+                    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                        val u = request.url.toString()
+                        if (u.contains("imdb-video.media-imdb.com") && u.contains(".mp4")) main.post { finish(u) }
+                        return null
+                    }
+                }
+                fun clean(r: String?): String {
+                    val t = (r ?: "").trim()
+                    if (t == "null" || t.length < 3) return ""
+                    return t.trim('"').replace("\\u0026", "&").replace("\\/", "/")
+                }
+                val poll = object : Runnable {
+                    override fun run() {
+                        if (done) return
+                        if (stage == 0) {
+                            wv.evaluateJavascript("(function(){var a=document.querySelector('a[href*=\"/video/vi\"]');return a?a.href:''})()") { r ->
+                                val href = clean(r)
+                                if (!done && stage == 0 && href.startsWith("http")) { stage = 1; wv.loadUrl(href) }
+                            }
+                        } else {
+                            wv.evaluateJavascript("(function(){var v=document.querySelector('video');return v&&v.src?v.src:''})()") { r ->
+                                val src = clean(r)
+                                if (!done && src.startsWith("http") && src.contains(".mp4")) finish(src)
+                            }
+                        }
+                        main.postDelayed(this, 700)
+                    }
+                }
+                main.postDelayed(poll, 1500)
+                main.postDelayed({ if (!done) { lastError = "tiempo agotado en IMDb (fase ${stage + 1})"; finish(null) } }, 25_000)
+                wv.loadUrl("https://www.imdb.com/es-es/title/$id/")
+            }
+        }.start()
     }
 }
