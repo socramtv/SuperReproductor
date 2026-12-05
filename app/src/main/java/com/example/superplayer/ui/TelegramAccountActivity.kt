@@ -5437,24 +5437,31 @@ class TelegramAccountActivity : AppCompatActivity() {
                 runOnUiThread { if (!isFinishing && !isDestroyed) Toast.makeText(this, R.string.tgacc_link_error, Toast.LENGTH_LONG).show() }
                 return@resolveLink
             }
-            b.loadHistory(target.chat.id, target.chat.title, target.messageId, -1) { batch ->
-                val exact = batch.firstOrNull { it.messageId == target.messageId }
-                // El enlace suele llevar a la ficha (foto + texto) y el vídeo es uno de los mensajes siguientes del mismo chat/tema.
-                val isVid = { x: TgMessage -> x.kind != "linkvideo" && !isImageMsg(x) && isVideoMsg(x) && (x.fileId != null || x.kind == "video") }
-                val found = if (exact != null && isVid(exact)) exact
-                else batch.filter { it.chatId == target.chat.id && it.messageId > target.messageId && isVid(it) }
-                    .sortedBy { it.messageId }
-                    .firstOrNull { v -> batch.count { it.messageId > target.messageId && it.messageId < v.messageId } <= 8 }
-                runOnUiThread {
-                    if (isFinishing || isDestroyed) return@runOnUiThread
-                    if (found == null || (found.fileId == null && found.kind != "video")) {
-                        Toast.makeText(this, R.string.tgvid_link_nofile, Toast.LENGTH_LONG).show()
-                    } else {
-                        linkVideoCache[link] = found
-                        playVideo(found)
+            // El enlace suele llevar a la ficha (foto + texto) y el vídeo es uno de los mensajes siguientes del mismo chat/tema.
+            // La primera petición a un chat sin caché a veces solo devuelve el propio mensaje: se repite hasta 4 veces.
+            val isVid = { x: TgMessage -> x.kind != "linkvideo" && !isImageMsg(x) && isVideoMsg(x) && (x.fileId != null || x.kind == "video") }
+            fun attempt(n: Int) {
+                b.loadHistory(target.chat.id, target.chat.title, target.messageId, -9) { batch ->
+                    val exact = batch.firstOrNull { it.messageId == target.messageId }
+                    val found = if (exact != null && isVid(exact)) exact
+                    else batch.filter { it.chatId == target.chat.id && it.messageId > target.messageId && isVid(it) }
+                        .sortedBy { it.messageId }
+                        .firstOrNull { v -> batch.count { it.messageId > target.messageId && it.messageId < v.messageId } <= 8 }
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        if (found != null) {
+                            linkVideoCache[link] = found
+                            playVideo(found)
+                        } else if (n < 3) {
+                            window.decorView.postDelayed({ attempt(n + 1) }, 900)
+                        } else {
+                            Toast.makeText(this, getString(R.string.tgvid_link_nofile) + " (" + batch.size + " msg, " +
+                                batch.count { it.messageId > target.messageId } + " nuevos)", Toast.LENGTH_LONG).show()
+                        }
                     }
                 }
             }
+            attempt(0)
         }
     }
 
