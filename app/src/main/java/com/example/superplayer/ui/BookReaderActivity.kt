@@ -27,6 +27,8 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.example.superplayer.R
@@ -57,6 +59,7 @@ class BookReaderActivity : AppCompatActivity() {
     private lateinit var info: TextView
     private lateinit var bar: LinearLayout
     private lateinit var bottom: LinearLayout
+    private var nextBtn: View? = null
 
     // PDF
     private var renderer: PdfRenderer? = null
@@ -119,6 +122,13 @@ class BookReaderActivity : AppCompatActivity() {
         root.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(bottom, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         setContentView(root)
+        // Las barras del sistema (estado y navegación) no tapan los botones: se deja su hueco como margen.
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            v.setPadding(b.left, b.top, b.right, b.bottom)
+            insets
+        }
+        ViewCompat.requestApplyInsets(root)
         bar.addView(chip("🌙") { toggleNight() })
         applyTheme()
 
@@ -217,8 +227,9 @@ class BookReaderActivity : AppCompatActivity() {
         })
         bar.addView(chip("−") { setZoom(pdfZoom - 0.5f) })
         bar.addView(chip("+") { setZoom(pdfZoom + 0.5f) })
-        bottom.addView(chip(getString(R.string.book_prev)) { pdfScroll(-1f) })
-        bottom.addView(chip(getString(R.string.book_next)) { pdfScroll(1f) })
+        bottom.addView(chip(getString(R.string.book_prev)) { prevAction() })
+        nextBtn = chip(getString(R.string.book_next)) { nextAction() }.also { bottom.addView(it) }
+        nextBtn?.post { nextBtn?.requestFocus() }
         val pos = prefs.getInt(key + "_pos", 0).coerceIn(0, r.pageCount - 1)
         list.post { lm.scrollToPositionWithOffset(pos, 0); updatePdfInfo() }
         applyTheme()
@@ -439,9 +450,10 @@ class BookReaderActivity : AppCompatActivity() {
         content.addView(w, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         bar.addView(chip("A−") { setTextZoom(textZoom - 10) })
         bar.addView(chip("A+") { setTextZoom(textZoom + 10) })
-        bottom.addView(chip(getString(R.string.book_prev)) { prevChapter() })
+        bottom.addView(chip(getString(R.string.book_prev)) { prevAction() })
         bottom.addView(chip(getString(R.string.book_toc)) { showToc() })
-        bottom.addView(chip(getString(R.string.book_next)) { nextChapter() })
+        nextBtn = chip(getString(R.string.book_next)) { nextAction() }.also { bottom.addView(it) }
+        nextBtn?.post { nextBtn?.requestFocus() }
         val start = prefs.getInt(key + "_ch", 0).coerceIn(0, chs.size - 1)
         loadChapter(start, prefs.getFloat(key + "_ratio", 0f))
     }
@@ -472,6 +484,29 @@ class BookReaderActivity : AppCompatActivity() {
         w.evaluateJavascript(js, null)
     }
 
+    /** «Siguiente»: baja una pantalla y, al final del capítulo, pasa al siguiente (en PDF, baja una pantalla). */
+    private fun nextAction() {
+        val w = web
+        if (w != null) { if (w.canScrollVertically(1)) w.pageDown(false) else nextChapter() } else pdfScroll(1f)
+    }
+
+    private fun prevAction() {
+        val w = web
+        if (w != null) { if (w.canScrollVertically(-1)) w.pageUp(false) else prevChapter() } else pdfScroll(-1f)
+    }
+
+    private fun scrollThird(dir: Int) {
+        val w = web
+        val l = pdfList
+        if (w != null) w.scrollBy(0, dir * w.height / 3) else if (l != null) l.smoothScrollBy(0, dir * (l.height / 3))
+    }
+
+    private fun atTop(): Boolean {
+        val w = web
+        val l = pdfList
+        return if (w != null) !w.canScrollVertically(-1) else (l != null && !l.canScrollVertically(-1))
+    }
+
     private fun prevChapter() {
         if (chapterIdx > 0) loadChapter(chapterIdx - 1, null) else Toast.makeText(this, "⏮", Toast.LENGTH_SHORT).show()
     }
@@ -497,35 +532,32 @@ class BookReaderActivity : AppCompatActivity() {
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         val f = currentFocus
         if (f != null && f.tag == "chip") {
-            if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN && bar.indexOfChild(f) >= 0) {
-                f.clearFocus()
-                return true
+            val inBottom = bottom.indexOfChild(f) >= 0
+            when (keyCode) {
+                // Con el foco en la barra de abajo, arriba/abajo siguen desplazando el texto (arriba del todo sube a la barra de arriba).
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (inBottom) scrollThird(1) else nextBtn?.requestFocus()
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_UP -> {
+                    if (inBottom) { if (atTop()) bar.getChildAt(0)?.requestFocus() else scrollThird(-1) }
+                    return true
+                }
+                KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_MEDIA_NEXT -> { nextAction(); return true }
+                KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { prevAction(); return true }
             }
             return super.onKeyDown(keyCode, event)
         }
-        val w = web
-        val l = pdfList
         when (keyCode) {
-            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_SPACE -> {
-                if (w != null) { if (w.canScrollVertically(1)) w.pageDown(false) else nextChapter() } else pdfScroll(1f)
-                return true
-            }
-            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
-                if (w != null) { if (w.canScrollVertically(-1)) w.pageUp(false) else prevChapter() } else pdfScroll(-1f)
-                return true
-            }
-            KeyEvent.KEYCODE_DPAD_DOWN -> {
-                if (w != null) w.scrollBy(0, w.height / 3) else l?.smoothScrollBy(0, (l.height / 3))
-                return true
-            }
+            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_SPACE -> { nextAction(); return true }
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { prevAction(); return true }
+            KeyEvent.KEYCODE_DPAD_DOWN -> { scrollThird(1); return true }
             KeyEvent.KEYCODE_DPAD_UP -> {
-                val atTop = if (w != null) !w.canScrollVertically(-1) else (l != null && !l.canScrollVertically(-1))
-                if (atTop) bar.getChildAt(0)?.requestFocus()
-                else if (w != null) w.scrollBy(0, -w.height / 3) else l?.smoothScrollBy(0, -(l.height / 3))
+                if (atTop()) bar.getChildAt(0)?.requestFocus() else scrollThird(-1)
                 return true
             }
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                if (w != null) showToc() else bar.getChildAt(0)?.requestFocus()
+                nextBtn?.requestFocus()
                 return true
             }
         }
