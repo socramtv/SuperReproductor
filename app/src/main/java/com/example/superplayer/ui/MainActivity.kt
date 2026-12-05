@@ -1415,11 +1415,11 @@ class MainActivity : AppCompatActivity() {
     private fun confirmClearData() {
         Toast.makeText(this, R.string.clear_data_measuring, Toast.LENGTH_SHORT).show()
         Thread {
-            val used = StorageCleaner.usedBytes(this)
+            val report = StorageCleaner.report(this)
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 androidx.appcompat.app.AlertDialog.Builder(this)
-                    .setMessage(getString(R.string.clear_data_msg, StorageCleaner.format(used)))
+                    .setMessage(getString(R.string.clear_data_msg, report))
                     .setPositiveButton(R.string.clear_data_menu) { _, _ ->
                         Toast.makeText(this, R.string.clear_data_working, Toast.LENGTH_SHORT).show()
                         StorageCleaner.clear(this) { freed ->

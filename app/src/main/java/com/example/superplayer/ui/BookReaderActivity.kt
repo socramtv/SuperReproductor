@@ -133,14 +133,16 @@ class BookReaderActivity : AppCompatActivity() {
         applyTheme()
 
         val f = File(path)
-        if (!f.exists() || f.length() == 0L) { fail(); return }
+        if (!f.exists()) { fail("archivo no encontrado"); return }
+        if (f.length() == 0L) { fail("archivo vacío"); return }
         val head = ByteArray(5)
-        try { f.inputStream().use { it.read(head) } } catch (e: Exception) { fail(); return }
+        try { f.inputStream().use { it.read(head) } } catch (e: Exception) { fail("no se puede leer: ${e.javaClass.simpleName}"); return }
         if (String(head, Charsets.ISO_8859_1).startsWith("%PDF")) openPdf() else openEpub()
     }
 
-    private fun fail() {
-        Toast.makeText(this, R.string.book_error, Toast.LENGTH_LONG).show()
+    private fun fail(reason: String = "") {
+        val msg = getString(R.string.book_error) + if (reason.isNotEmpty()) " ($reason)" else ""
+        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
         finish()
     }
 
@@ -200,8 +202,11 @@ class BookReaderActivity : AppCompatActivity() {
             val p = ParcelFileDescriptor.open(File(path), ParcelFileDescriptor.MODE_READ_ONLY)
             pfd = p
             r = PdfRenderer(p)
-        } catch (e: Exception) { fail(); return }
-        if (r.pageCount == 0) { fail(); return }
+        } catch (e: Throwable) {
+            try { pfd?.close() } catch (x: Exception) { }
+            fail("PDF: ${e.javaClass.simpleName} ${e.message.orEmpty().take(60)}"); return
+        }
+        if (r.pageCount == 0) { fail("PDF sin páginas"); return }
         renderer = r
         val list = RecyclerView(this)
         val lm = LinearLayoutManager(this)
@@ -342,7 +347,7 @@ class BookReaderActivity : AppCompatActivity() {
                 if (chs.isEmpty()) throw IllegalStateException("sin capítulos")
                 runOnUiThread { if (!isFinishing && !isDestroyed) showEpub(chs) }
             } catch (e: Throwable) {
-                runOnUiThread { if (!isFinishing && !isDestroyed) fail() }
+                runOnUiThread { if (!isFinishing && !isDestroyed) fail("EPUB: ${e.javaClass.simpleName} ${e.message.orEmpty().take(60)}") }
             }
         }.start()
     }

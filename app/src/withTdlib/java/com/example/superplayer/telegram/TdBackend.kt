@@ -235,7 +235,10 @@ class TdBackend private constructor(context: Context) : TgAccountBackend {
             is TdApi.AuthorizationStateWaitPhoneNumber -> setState(TgAuthState.WAIT_PHONE)
             is TdApi.AuthorizationStateWaitCode -> setState(TgAuthState.WAIT_CODE)
             is TdApi.AuthorizationStateWaitPassword -> setState(TgAuthState.WAIT_PASSWORD)
-            is TdApi.AuthorizationStateReady -> setState(TgAuthState.READY)
+            is TdApi.AuthorizationStateReady -> {
+                limitStorage()
+                setState(TgAuthState.READY)
+            }
             is TdApi.AuthorizationStateLoggingOut,
             is TdApi.AuthorizationStateClosing,
             is TdApi.AuthorizationStateClosed -> {
@@ -715,15 +718,30 @@ class TdBackend private constructor(context: Context) : TgAccountBackend {
         )
     }
 
+    /** Límites de TDLib para que no se acumulen descargas: lo no usado en 3 días o por encima de 1 GB se borra solo. Si la versión no conoce la opción, da error y se ignora. */
+    private fun limitStorage() {
+        send(TdApi.SetOption("storage_max_time_from_last_access", TdApi.OptionValueInteger(3L * 24 * 3600))) { }
+        send(TdApi.SetOption("storage_max_files_size", TdApi.OptionValueInteger(1L shl 30))) { }
+    }
+
     override fun download(fileId: Int, onProgress: (Long, Long) -> Unit, onDone: (String?) -> Unit) {
-        downloads[fileId] = Download(onProgress, onDone)
+        startDownload(fileId, onProgress, onDone, true)
+    }
+
+    private fun startDownload(fileId: Int, onProgress: (Long, Long) -> Unit, onDone: (String?) -> Unit, retry: Boolean) {
+        downloads[fileId] = Download(onProgress) { path ->
+            // TDLib puede dar por buena una ruta cuyo archivo se borró (p. ej. tras «Borrar datos descargados»): se pide de nuevo una vez.
+            if (retry && path != null && !File(path).exists()) {
+                send(TdApi.DeleteFile(fileId)) { startDownload(fileId, onProgress, onDone, false) }
+            } else onDone(path)
+        }
         send(TdApi.DownloadFile(fileId, 32, 0, 0, false)) { result ->
             if (result is TdApi.Error) {
                 downloads.remove(fileId)
                 onDone(null)
             } else if (result is TdApi.File && result.local.isDownloadingCompleted) {
-                downloads.remove(fileId)
-                onDone(result.local.path)
+                val d = downloads.remove(fileId)
+                if (d != null) d.onDone(result.local.path) else onDone(result.local.path)
             }
         }
     }
