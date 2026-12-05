@@ -117,6 +117,8 @@ dependencies {
     implementation("androidx.recyclerview:recyclerview:1.3.2")
     implementation("androidx.activity:activity-ktx:1.9.3")
     implementation("androidx.webkit:webkit:1.12.1")
+    // Motor PDF propio (PDFium) para los dispositivos cuyo visor de PDF del sistema falla (algunas TV)
+    implementation("io.legere:pdfiumandroid:1.0.32")
     // Tráiler de YouTube en la ficha (reproductor incrustado con WebView ya resuelto)
     implementation("com.pierfrancescosoffritti.androidyoutubeplayer:core:13.0.0")
 

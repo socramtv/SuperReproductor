@@ -64,6 +64,9 @@ class BookReaderActivity : AppCompatActivity() {
     // PDF
     private var renderer: PdfRenderer? = null
     private var pfd: ParcelFileDescriptor? = null
+    // Motor PDFium propio: se usa si el PdfRenderer del sistema falla o dice que no hay páginas (pasa en algunas TV).
+    private var pdfium: io.legere.pdfiumandroid.PdfDocument? = null
+    private var pdfPages = 0
     private var pdfList: RecyclerView? = null
     private var pdfWrap: FrameLayout? = null
     private var pdfZoom = 1f
@@ -197,23 +200,39 @@ class BookReaderActivity : AppCompatActivity() {
     // ------------------------------------------------------------------ PDF
 
     private fun openPdf() {
-        val r: PdfRenderer
+        var r: PdfRenderer? = null
+        var why = ""
         try {
             val p = ParcelFileDescriptor.open(File(path), ParcelFileDescriptor.MODE_READ_ONLY)
             pfd = p
-            r = PdfRenderer(p)
+            val x = PdfRenderer(p)
+            if (x.pageCount > 0) r = x else { x.close(); why = "sin páginas" }
         } catch (e: Throwable) {
-            try { pfd?.close() } catch (x: Exception) { }
-            fail("PDF: ${e.javaClass.simpleName} ${e.message.orEmpty().take(60)}"); return
+            why = "${e.javaClass.simpleName} ${e.message.orEmpty().take(50)}"
         }
-        if (r.pageCount == 0) { fail("PDF sin páginas"); return }
+        if (r == null) {
+            try { pfd?.close() } catch (x: Exception) { }
+            try {
+                val p = ParcelFileDescriptor.open(File(path), ParcelFileDescriptor.MODE_READ_ONLY)
+                pfd = p
+                val doc = io.legere.pdfiumandroid.PdfiumCore(this).newDocument(p)
+                pdfium = doc
+                pdfPages = doc.getPageCount()
+            } catch (e: Throwable) {
+                try { pfd?.close() } catch (x: Exception) { }
+                fail("PDF: $why / ${e.javaClass.simpleName} ${e.message.orEmpty().take(50)}"); return
+            }
+            if (pdfPages <= 0) { fail("PDF sin páginas"); return }
+        } else {
+            pdfPages = r.pageCount
+        }
         renderer = r
         val list = RecyclerView(this)
         val lm = LinearLayoutManager(this)
         list.layoutManager = lm
         list.isFocusable = false
         list.setHasFixedSize(false)
-        list.adapter = PageAdapter(r.pageCount)
+        list.adapter = PageAdapter(pdfPages)
         pdfList = list
         val wrap = FrameLayout(this)
         pdfWrap = wrap
@@ -235,7 +254,7 @@ class BookReaderActivity : AppCompatActivity() {
         bottom.addView(chip(getString(R.string.book_prev)) { prevAction() })
         nextBtn = chip(getString(R.string.book_next)) { nextAction() }.also { bottom.addView(it) }
         nextBtn?.post { nextBtn?.requestFocus() }
-        val pos = prefs.getInt(key + "_pos", 0).coerceIn(0, r.pageCount - 1)
+        val pos = prefs.getInt(key + "_pos", 0).coerceIn(0, pdfPages - 1)
         list.post { lm.scrollToPositionWithOffset(pos, 0); updatePdfInfo() }
         applyTheme()
     }
@@ -259,9 +278,9 @@ class BookReaderActivity : AppCompatActivity() {
     private fun currentPage(): Int = ((pdfList?.layoutManager as? LinearLayoutManager)?.findFirstVisibleItemPosition() ?: 0).coerceAtLeast(0)
 
     private fun updatePdfInfo() {
-        val r = renderer ?: return
+        if (pdfPages == 0) return
         val title = intent.getStringExtra(EXTRA_TITLE).orEmpty()
-        info.text = "${currentPage() + 1} / ${r.pageCount}" + (if (title.isNotEmpty()) "  ·  $title" else "")
+        info.text = "${currentPage() + 1} / $pdfPages" + (if (title.isNotEmpty()) "  ·  $title" else "")
     }
 
     private inner class PageVH(val iv: ImageView) : RecyclerView.ViewHolder(iv)
@@ -298,19 +317,33 @@ class BookReaderActivity : AppCompatActivity() {
             if (cached != null) { h.iv.setImageBitmap(cached); return }
             h.iv.setImageDrawable(null)
             renderPool.execute {
-                val r = renderer ?: return@execute
+                val r = renderer
+                val pd = pdfium
+                if (r == null && pd == null) return@execute
                 var bmp: Bitmap? = null
                 var ratioReal = 1f
                 try {
                     synchronized(pdfLock) {
-                        val page = r.openPage(position)
-                        ratioReal = page.height.toFloat() / page.width.toFloat()
-                        val bw = minOf(w, 2200)
-                        val nb = Bitmap.createBitmap(bw, (bw * ratioReal).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
-                        nb.eraseColor(Color.WHITE)
-                        page.render(nb, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                        page.close()
-                        bmp = nb
+                        if (r != null) {
+                            val page = r.openPage(position)
+                            ratioReal = page.height.toFloat() / page.width.toFloat()
+                            val bw = minOf(w, 2200)
+                            val nb = Bitmap.createBitmap(bw, (bw * ratioReal).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+                            nb.eraseColor(Color.WHITE)
+                            page.render(nb, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            page.close()
+                            bmp = nb
+                        } else if (pd != null) {
+                            val page = pd.openPage(position) ?: return@synchronized
+                            ratioReal = page.getPageHeightPoint().toFloat() / page.getPageWidthPoint().toFloat()
+                            val bw = minOf(w, 2200)
+                            val bh = (bw * ratioReal).toInt().coerceAtLeast(1)
+                            val nb = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+                            nb.eraseColor(Color.WHITE)
+                            page.renderPageBitmap(nb, 0, 0, bw, bh, false)
+                            page.close()
+                            bmp = nb
+                        }
                     }
                 } catch (e: Throwable) { return@execute }
                 val done = bmp ?: return@execute
@@ -584,7 +617,7 @@ class BookReaderActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
-        if (renderer != null) prefs.edit().putInt(key + "_pos", currentPage()).apply()
+        if (pdfPages > 0) prefs.edit().putInt(key + "_pos", currentPage()).apply()
         val w = web
         if (w != null) {
             val ch = chapterIdx
@@ -600,6 +633,8 @@ class BookReaderActivity : AppCompatActivity() {
         renderPool.shutdown()
         synchronized(pdfLock) {
             try { renderer?.close() } catch (e: Exception) { }
+            try { pdfium?.close() } catch (e: Throwable) { }
+            pdfium = null
             try { pfd?.close() } catch (e: Exception) { }
             renderer = null
         }
