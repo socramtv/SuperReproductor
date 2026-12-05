@@ -1208,4 +1208,10 @@
     <string name="book_prev">◀ Anterior</string>
     <string name="book_next">Siguiente ▶</string>
     <string name="book_chapter">Capítulo %1$d</string>
+    <!-- Borrar datos descargados -->
+    <string name="clear_data_menu">Borrar datos descargados</string>
+    <string name="clear_data_msg">Se borrará la caché de la app y todo lo que Telegram ha descargado (vídeos, fotos, libros…). No se tocan tu sesión, listas, favoritos ni ajustes.\n\nAhora ocupan %1$s. ¿Borrar?</string>
+    <string name="clear_data_measuring">Calculando…</string>
+    <string name="clear_data_working">Borrando…</string>
+    <string name="clear_data_done">Listo: %1$s liberados</string>
 </resources>

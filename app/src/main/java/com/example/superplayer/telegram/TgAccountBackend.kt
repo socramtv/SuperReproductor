@@ -77,6 +77,9 @@ interface TgAccountBackend {
     /** Borra los archivos que Telegram ha ido descargando (vídeos, fotos…) menos los más recientes. */
     fun cleanCache()
 
+    /** [all] = true: borra TODO lo descargado, también lo reciente (botón «Borrar datos descargados»). */
+    fun cleanCache(all: Boolean) { cleanCache() }
+
     /** Se acabó de ver este archivo en streaming: corta su descarga y borra lo bajado a medias (no toca los archivos ya completos). */
     fun releaseStream(fileId: Int) {}
 

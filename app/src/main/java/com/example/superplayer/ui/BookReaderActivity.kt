@@ -261,6 +261,17 @@ class BookReaderActivity : AppCompatActivity() {
 
     private inner class PageVH(val iv: ImageView) : RecyclerView.ViewHolder(iv)
 
+    /** Cambia el alto de la página SIN crear unos LayoutParams nuevos (RecyclerView guarda el ViewHolder dentro de los suyos). */
+    private fun setPageHeight(iv: ImageView, height: Int) {
+        val lp = iv.layoutParams
+        if (lp == null) {
+            iv.layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height)
+        } else if (lp.height != height) {
+            lp.height = height
+            iv.layoutParams = lp
+        }
+    }
+
     private inner class PageAdapter(private val count: Int) : RecyclerView.Adapter<PageVH>() {
         override fun getItemCount() = count
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): PageVH {
@@ -274,7 +285,7 @@ class BookReaderActivity : AppCompatActivity() {
         override fun onBindViewHolder(h: PageVH, position: Int) {
             val w = pageWidth()
             val ratio = ratios[position] ?: ratios[0] ?: 1.414f
-            h.iv.layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (w * ratio).toInt() + dp(6))
+            setPageHeight(h.iv, (w * ratio).toInt() + dp(6))
             h.iv.setPadding(0, 0, 0, dp(6))
             tintPage(h.iv)
             h.iv.setTag(R.id.recyclerView, position)
@@ -306,7 +317,7 @@ class BookReaderActivity : AppCompatActivity() {
                     if (h.iv.getTag(R.id.recyclerView) == position) {
                         h.iv.setImageBitmap(done)
                         if (known == null || Math.abs(known - ratioReal) > 0.01f) {
-                            h.iv.layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (w * ratioReal).toInt() + dp(6))
+                            setPageHeight(h.iv, (w * ratioReal).toInt() + dp(6))
                         }
                     }
                 }

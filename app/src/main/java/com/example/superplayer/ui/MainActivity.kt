@@ -1411,6 +1411,27 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Menú → «Borrar datos descargados»: caché de la app + archivos descargados por Telegram. */
+    private fun confirmClearData() {
+        Toast.makeText(this, R.string.clear_data_measuring, Toast.LENGTH_SHORT).show()
+        Thread {
+            val used = StorageCleaner.usedBytes(this)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                androidx.appcompat.app.AlertDialog.Builder(this)
+                    .setMessage(getString(R.string.clear_data_msg, StorageCleaner.format(used)))
+                    .setPositiveButton(R.string.clear_data_menu) { _, _ ->
+                        Toast.makeText(this, R.string.clear_data_working, Toast.LENGTH_SHORT).show()
+                        StorageCleaner.clear(this) { freed ->
+                            if (!isFinishing && !isDestroyed) Toast.makeText(this, getString(R.string.clear_data_done, StorageCleaner.format(freed)), Toast.LENGTH_LONG).show()
+                        }
+                    }
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show()
+            }
+        }.start()
+    }
+
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         return when (item.itemId) {
             R.id.action_goal_alerts -> {
@@ -1423,6 +1444,10 @@ class MainActivity : AppCompatActivity() {
             }
             R.id.action_remote_settings -> {
                 com.example.superplayer.data.AccessControl.require(this, com.example.superplayer.data.AccessControl.S_SETTINGS) { showRemoteControlDialog(this) }
+                true
+            }
+            R.id.action_clear_data -> {
+                confirmClearData()
                 true
             }
             R.id.action_load_file -> {

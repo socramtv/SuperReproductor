@@ -2022,3 +2022,6 @@ Los PDF y EPUB que llegan como archivo en un chat salen en la cuadrícula con su
 - **EPUB:** se descomprime en la caché y se lee capítulo a capítulo en un WebView sin red; índice (☰), tamaño de letra A−/A+, modo noche.
 - Recuerda por dónde ibas en cada libro. En TV: izquierda/derecha = página o capítulo, arriba/abajo = desplazar, arriba al principio = botón atrás.
 - No abre PDF con contraseña ni libros con DRM.
+
+## Borrar datos descargados
+Menú principal → «Borrar datos descargados»: muestra cuánto ocupan la caché de la app y los archivos que Telegram ha descargado, y al confirmar lo borra todo (también lo reciente). No toca sesión, listas, favoritos, ajustes ni el buffer de pausa en directo.

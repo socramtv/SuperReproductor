@@ -261,7 +261,13 @@ class TdBackend private constructor(context: Context) : TgAccountBackend {
         send(TdApi.CheckAuthenticationPassword(password))
     }
 
-    override fun cleanCache() {
+    override fun cleanCache() = cleanCache(false)
+
+    override fun cleanCache(all: Boolean) {
+        if (all && synchronized(this) { client } == null) {
+            // TDLib aún no ha arrancado en esta sesión: se pueden borrar sus archivos descargados directamente.
+            try { File(app.getExternalFilesDir(null) ?: app.filesDir, "tdlib_files").deleteRecursively() } catch (e: Exception) { }
+        }
         try {
             // Subidas temporales copiadas por la app.
             File(app.cacheDir, "tg_upload").deleteRecursively()
@@ -281,7 +287,7 @@ class TdBackend private constructor(context: Context) : TgAccountBackend {
         set("size", 0L)
         set("ttl", 0)
         set("count", 0)
-        set("immunityDelay", 900)
+        set("immunityDelay", if (all) 0 else 900)
         set("returnDeletedFileStatistics", false)
         set("chatLimit", 0)
         send(request) { }
