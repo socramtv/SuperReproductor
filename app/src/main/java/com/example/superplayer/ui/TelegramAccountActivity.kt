@@ -5438,7 +5438,13 @@ class TelegramAccountActivity : AppCompatActivity() {
                 return@resolveLink
             }
             b.loadHistory(target.chat.id, target.chat.title, target.messageId, -1) { batch ->
-                val found = batch.firstOrNull { it.messageId == target.messageId }
+                val exact = batch.firstOrNull { it.messageId == target.messageId }
+                // El enlace suele llevar a la ficha (foto + texto) y el vídeo es uno de los mensajes siguientes del mismo chat/tema.
+                val isVid = { x: TgMessage -> x.kind == "video" || (x.fileId != null && (x.kind == "document" && x.mime?.startsWith("video") == true)) }
+                val found = if (exact != null && (isVid(exact) || exact.fileId != null)) exact
+                else batch.filter { it.chatId == target.chat.id && it.messageId >= target.messageId && it.messageId != 0L && isVid(it) }
+                    .sortedBy { it.messageId }
+                    .firstOrNull { v -> batch.count { it.messageId > target.messageId && it.messageId < v.messageId } <= 8 }
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     if (found == null || (found.fileId == null && found.kind != "video")) {

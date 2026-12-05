@@ -2012,3 +2012,6 @@ Si el mensaje del vídeo en Telegram lleva un enlace de **IMDb** (`imdb.com/titl
 ## Tráiler de IMDb en TV
 En TV la ficha busca el tráiler en IMDb (vídeo propio, sin YouTube) y lo reproduce con ExoPlayer, con sonido, ~20 s. No hay API oficial: se busca el «tt…» por título/año y se pide la URL a su GraphQL. Si falla, se usa el avance silencioso de la película de siempre. En el móvil sigue el tráiler de YouTube.
 Actualización: IMDb bloquea las peticiones directas de la app, así que el tráiler se obtiene con un WebView oculto (como el navegador de la app): carga la ficha, abre el primer vídeo y lee la URL .mp4 del `<video>`; después lo reproduce ExoPlayer.
+
+## Vídeos enlazados desde un listado
+Si el enlace de la ficha (t.me/c/…) apunta al mensaje de la ficha (foto + texto) y no al vídeo, al pulsar Reproducir se busca el primer vídeo que sigue en ese mismo chat/tema (hasta 8 mensajes después) y se reproduce.
