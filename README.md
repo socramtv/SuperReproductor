@@ -2015,3 +2015,10 @@ Actualización: IMDb bloquea las peticiones directas de la app, así que el trá
 
 ## Vídeos enlazados desde un listado
 Si el enlace de la ficha (t.me/c/…) apunta al mensaje de la ficha (foto + texto) y no al vídeo, al pulsar Reproducir se busca el primer vídeo que sigue en ese mismo chat/tema (hasta 8 mensajes después) y se reproduce.
+
+## Lector de libros (PDF y EPUB)
+Los PDF y EPUB que llegan como archivo en un chat salen en la cuadrícula con su etiqueta (PDF / EPUB). Al pulsarlos se descargan y se abren en el lector propio (`BookReaderActivity`):
+- **PDF:** `PdfRenderer` de Android; scroll vertical, zoom con botones −/+ o pellizco, modo noche (colores invertidos).
+- **EPUB:** se descomprime en la caché y se lee capítulo a capítulo en un WebView sin red; índice (☰), tamaño de letra A−/A+, modo noche.
+- Recuerda por dónde ibas en cada libro. En TV: izquierda/derecha = página o capítulo, arriba/abajo = desplazar, arriba al principio = botón atrás.
+- No abre PDF con contraseña ni libros con DRM.

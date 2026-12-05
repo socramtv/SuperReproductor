@@ -1362,6 +1362,27 @@ class TelegramAccountActivity : AppCompatActivity() {
     /** Un .m3u subido como documento suele llegar con tipo "audio/…": hay que mirarlo antes de darlo por audio/vídeo. */
     private fun isListMsg(m: TgMessage) = m.kind == "document" && looksLikePlaylist(m)
 
+    /** Libro: un PDF o un EPUB enviado como archivo. */
+    private fun isBookMsg(m: TgMessage): Boolean {
+        if (m.kind != "document" || m.fileId == null) return false
+        val name = (m.fileName ?: "").lowercase()
+        val mime = (m.mime ?: "").lowercase()
+        return name.endsWith(".pdf") || name.endsWith(".epub") || mime == "application/pdf" || mime == "application/epub+zip"
+    }
+
+    private fun bookTitle(m: TgMessage): String =
+        (m.fileName ?: m.text.lineSequence().firstOrNull { it.isNotBlank() } ?: "Libro")
+            .replace(Regex("(?i)\\.(pdf|epub)$"), "").replace('_', ' ').trim()
+
+    private fun openBook(m: TgMessage) {
+        download(m) { path ->
+            startActivity(Intent(this, BookReaderActivity::class.java)
+                .putExtra(BookReaderActivity.EXTRA_PATH, path)
+                .putExtra(BookReaderActivity.EXTRA_TITLE, bookTitle(m))
+                .putExtra(BookReaderActivity.EXTRA_KEY, "${m.chatId}_${m.messageId}"))
+        }
+    }
+
     private fun isVideoMsg(m: TgMessage) =
         !isListMsg(m) && (m.kind == "video" || m.kind == "linkvideo" || m.kind == "animation" || (m.kind == "document" && looksLikeMedia(m)))
 
@@ -1776,6 +1797,13 @@ class TelegramAccountActivity : AppCompatActivity() {
                     iconRes = R.drawable.ic_tg_list, tileRes = R.drawable.bg_tg_tile_list,
                     badge = getString(R.string.tgacc_badge_list), messageId = m.messageId,
                     onLong = { onMessageLong(m) }) { onMessageClick(m) })
+            } else if (isBookMsg(m)) {
+                val isEpub = (m.fileName ?: "").lowercase().endsWith(".epub") || (m.mime ?: "").contains("epub")
+                items.add(MediaItem(key = "${m.messageId}:book", select = listOf(m), caption = bookTitle(m),
+                    meta = date + (if (m.size > 0) String.format(java.util.Locale.US, " · %.1f MB", m.size / 1048576.0) else ""),
+                    iconRes = R.drawable.ic_tg_book, tileRes = R.drawable.bg_tg_tile_book,
+                    badge = if (isEpub) "EPUB" else "PDF", messageId = m.messageId,
+                    onLong = { onMessageLong(m) }) { openBook(m) })
             }
             for (link in m.links) {
                 if (!seenLinks.add(link)) continue
@@ -5290,6 +5318,11 @@ class TelegramAccountActivity : AppCompatActivity() {
         // Una lista (archivo .m3u/.w3u/.json…): se abre directa en su ventana; las opciones de siempre, con pulsación larga.
         if (m.fileId != null && looksLikePlaylist(m) && !isImageMsg(m)) {
             openListViewer(m)
+            return
+        }
+        // Un libro (PDF o EPUB): se descarga y se abre en el lector.
+        if (isBookMsg(m)) {
+            openBook(m)
             return
         }
         // Ficha de un bot de películas (foto + datos + botones de servidores): se ve como una ficha, no como un menú.

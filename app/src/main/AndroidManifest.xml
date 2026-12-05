@@ -114,6 +114,12 @@
             android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|keyboardHidden" />
 
+        <!-- Lector de libros PDF y EPUB (ver BookReaderActivity) -->
+        <activity
+            android:name=".ui.BookReaderActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout" />
+
         <!-- Navegador web con marcadores y detección de vídeos (ver WebActivity) -->
         <activity
             android:name=".ui.WebActivity"
