@@ -4470,7 +4470,7 @@ class TelegramAccountActivity : AppCompatActivity() {
             setTextColor(cMuted)
             gravity = android.view.Gravity.CENTER
         }, lp(MATCH, WRAP, t = 4))
-        val read = pill("📖  " + getString(R.string.book_read)) { dialog.dismiss(); openBook(book) }
+        val read = pill("📖  " + getString(R.string.book_read), accent) { dialog.dismiss(); openBook(book) }
         col.addView(read, lp(MATCH, dp(46), l = 28, t = 14, r = 28))
         if (info.isNotEmpty()) col.addView(TextView(this).apply {
             text = info
