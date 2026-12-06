@@ -1714,6 +1714,21 @@ class TelegramAccountActivity : AppCompatActivity() {
                 if (isImageMsg(x) && i + 1 < asc.size && isAudioMsg(asc[i + 1])) albumImgs.add(x.messageId)
             }
         }
+        // Libros de un bot: la foto con la ficha (título, info) que va justo antes del archivo es su portada.
+        val bookCover = HashMap<Long, TgMessage>()
+        run {
+            val asc = messages.distinctBy { it.chatId to it.messageId }.sortedBy { it.messageId }
+            for (i in asc.indices) {
+                val x = asc[i]
+                if (!isBookMsg(x)) continue
+                for (j in i - 1 downTo maxOf(0, i - 4)) {
+                    val c = asc[j]
+                    if (c.chatId != x.chatId) break
+                    if (isBookMsg(c)) break
+                    if (isImageMsg(c) && c.text.isNotBlank()) { bookCover[x.messageId] = c; usedImages.add(c.messageId); break }
+                }
+            }
+        }
         for (m in source) { // de más nuevo a más antiguo
             val caption = m.text.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
             val date = df.format(Date(m.date * 1000L))
@@ -1799,11 +1814,14 @@ class TelegramAccountActivity : AppCompatActivity() {
                     onLong = { onMessageLong(m) }) { onMessageClick(m) })
             } else if (isBookMsg(m)) {
                 val isEpub = (m.fileName ?: "").lowercase().endsWith(".epub") || (m.mime ?: "").contains("epub")
-                items.add(MediaItem(key = "${m.messageId}:book", select = listOf(m), caption = bookTitle(m),
+                val cov = bookCover[m.messageId]
+                val covTitle = cov?.text?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim().orEmpty()
+                items.add(MediaItem(key = "${m.messageId}:book", select = if (cov != null) listOf(cov, m) else listOf(m), caption = covTitle.ifEmpty { bookTitle(m) },
                     meta = date + (if (m.size > 0) String.format(java.util.Locale.US, " · %.1f MB", m.size / 1048576.0) else ""),
-                    iconRes = R.drawable.ic_tg_book, tileRes = R.drawable.bg_tg_tile_book,
+                    thumbFileId = cov?.thumbId ?: 0,
+                    iconRes = if (cov != null) 0 else R.drawable.ic_tg_book, tileRes = if (cov != null) 0 else R.drawable.bg_tg_tile_book,
                     badge = if (isEpub) "EPUB" else "PDF", messageId = m.messageId,
-                    onLong = { onMessageLong(m) }) { openBook(m) })
+                    onLong = { onMessageLong(m) }) { if (cov != null) showBookFicha(cov, m) else openBook(m) })
             }
             for (link in m.links) {
                 if (!seenLinks.add(link)) continue
@@ -4389,6 +4407,107 @@ class TelegramAccountActivity : AppCompatActivity() {
     }
 
     /** Ficha de un bot de películas con el MISMO estilo que la ficha de los vídeos: cabecera con degradado, título, nota, géneros, un botón por servidor y sinopsis. */
+    /** Ficha de un libro de un bot: portada, información y botón para leerlo. */
+    private fun showBookFicha(cover: TgMessage, book: TgMessage) {
+        val density = resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+        val cBg = 0xFF12121C.toInt()
+        val cText = 0xFFFFFFFF.toInt()
+        val cMuted = 0xFFB4B4C6.toInt()
+        val accent = androidx.core.content.ContextCompat.getColor(this, R.color.primary)
+        val dialog = android.app.Dialog(this)
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        fun shape(fill: Int, radius: Int, stroke: Int = 0, strokeColor: Int = 0) = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = dp(radius).toFloat()
+            setColor(fill)
+            if (stroke > 0) setStroke(dp(stroke), strokeColor)
+        }
+        fun focusBg(fill: Int, radius: Int) = android.graphics.drawable.StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), shape(fill, radius, 3, cText))
+            addState(intArrayOf(android.R.attr.state_pressed), shape(fill, radius, 3, cText))
+            addState(intArrayOf(), shape(fill, radius))
+        }
+        fun pill(text: String, fill: Int, onClick: () -> Unit) = TextView(this).apply {
+            this.text = text
+            textSize = 16f
+            setTextColor(cText)
+            gravity = android.view.Gravity.CENTER
+            typeface = android.graphics.Typeface.create(typeface, android.graphics.Typeface.BOLD)
+            background = focusBg(fill, 23)
+            minHeight = dp(46)
+            isFocusable = true
+            isClickable = true
+            setOnClickListener { onClick() }
+        }
+        val MATCH = android.view.ViewGroup.LayoutParams.MATCH_PARENT
+        val WRAP = android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+        fun lp(w: Int, h: Int, l: Int = 0, t: Int = 0, r: Int = 0) =
+            android.widget.LinearLayout.LayoutParams(w, h).apply { setMargins(dp(l), dp(t), dp(r), 0) }
+
+        val lines = cover.text.lines().map { it.trim() }
+        val title = lines.firstOrNull { it.isNotEmpty() }.orEmpty().ifEmpty { bookTitle(book) }
+        val info = lines.dropWhile { it.isEmpty() }.drop(1).joinToString("\n").trim()
+        val col = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
+        val img = android.widget.ImageView(this).apply {
+            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            setBackgroundColor(0xFF000000.toInt())
+        }
+        thumbPaths[cover.thumbId]?.let { img.load(File(it)) }
+        col.addView(img, lp(MATCH, dp(340)))
+        col.addView(TextView(this).apply {
+            text = title
+            textSize = 20f
+            setTextColor(cText)
+            gravity = android.view.Gravity.CENTER
+            typeface = android.graphics.Typeface.create(typeface, android.graphics.Typeface.BOLD)
+            setPadding(dp(20), 0, dp(20), 0)
+        }, lp(MATCH, WRAP, t = 14))
+        val isEpub = (book.fileName ?: "").lowercase().endsWith(".epub") || (book.mime ?: "").contains("epub")
+        val meta = (if (isEpub) "EPUB" else "PDF") + (if (book.size > 0) String.format(java.util.Locale.US, " · %.1f MB", book.size / 1048576.0) else "")
+        col.addView(TextView(this).apply {
+            text = meta
+            textSize = 13f
+            setTextColor(cMuted)
+            gravity = android.view.Gravity.CENTER
+        }, lp(MATCH, WRAP, t = 4))
+        val read = pill("📖  " + getString(R.string.book_read)) { dialog.dismiss(); openBook(book) }
+        col.addView(read, lp(MATCH, dp(46), l = 28, t = 14, r = 28))
+        if (info.isNotEmpty()) col.addView(TextView(this).apply {
+            text = info
+            textSize = 15f
+            setTextColor(cMuted)
+            setLineSpacing(0f, 1.25f)
+            setPadding(dp(24), 0, dp(24), 0)
+        }, lp(MATCH, WRAP, t = 16))
+        col.addView(android.view.View(this), lp(MATCH, dp(28)))
+        val scroll = android.widget.ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(col) }
+        val root = android.widget.FrameLayout(this).apply {
+            background = shape(cBg, 22)
+            clipToOutline = true
+            outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+            addView(scroll, android.widget.FrameLayout.LayoutParams(MATCH, MATCH))
+            addView(TextView(this@TelegramAccountActivity).apply {
+                text = "✕"
+                textSize = 18f
+                setTextColor(cText)
+                gravity = android.view.Gravity.CENTER
+                background = focusBg(0x99000000.toInt(), 20)
+                isFocusable = true
+                isClickable = true
+                setOnClickListener { dialog.dismiss() }
+            }, android.widget.FrameLayout.LayoutParams(dp(40), dp(40), android.view.Gravity.TOP or android.view.Gravity.END).apply { setMargins(0, dp(12), dp(12), 0) })
+        }
+        dialog.setContentView(root)
+        dialog.window?.apply {
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0x00000000))
+            setLayout((resources.displayMetrics.widthPixels * 0.95f).toInt(), (resources.displayMetrics.heightPixels * 0.92f).toInt())
+            setDimAmount(0.75f)
+        }
+        dialog.show()
+        read.requestFocus()
+        if (cover.fileId != null && thumbPaths[cover.thumbId] == null) download(cover) { path -> if (!isFinishing && !isDestroyed && dialog.isShowing) img.load(File(path)) }
+    }
+
     private fun showBotFicha(m: TgMessage) {
         val density = resources.displayMetrics.density
         fun dp(v: Int) = (v * density).toInt()
@@ -5995,7 +6114,17 @@ class TelegramAccountActivity : AppCompatActivity() {
     }
 
     /** Pulsar un enlace con texto dentro de la burbuja. */
+    private val reBotCommand = Regex("(?<![\\w/])/[A-Za-z][A-Za-z0-9_]{1,31}(@[A-Za-z0-9_]{3,})?(?![\\w/])")
+
     private fun onLinkSpanClick(m: TgMessage, sp: TgLinkSpan) {
+        if (sp.url.startsWith("cmd:")) {
+            val cmd = sp.url.removePrefix("cmd:")
+            val chatId = currentChat?.id ?: m.chatId
+            backend?.sendText(chatId, cmd, 0L, currentTopic?.id ?: 0L) { ok ->
+                runOnUiThread { Toast.makeText(this, if (ok) "Enviado: $cmd" else getString(R.string.tgacc_send_error), Toast.LENGTH_SHORT).show() }
+            }
+            return
+        }
         if (isTgLink(sp.url)) {
             openTgLink(sp.url)
             return
@@ -6236,7 +6365,11 @@ class TelegramAccountActivity : AppCompatActivity() {
                 for (u in reUrlInText.findAll(text)) {
                     sp.setSpan(android.text.style.ForegroundColorSpan(linkColor), u.range.first, u.range.last + 1, 0)
                 }
-                val spans = m.linkSpans.filter { it.start >= 0 && it.end <= text.length && it.start < it.end }
+                val spans0 = m.linkSpans.filter { it.start >= 0 && it.end <= text.length && it.start < it.end }
+                // Comandos de bot (/bHyaE…): se pueden pulsar y se envían al chat.
+                val cmdSpans = reBotCommand.findAll(text).map { TgLinkSpan(it.range.first, it.range.last + 1, "cmd:" + it.value) }
+                    .filter { c -> spans0.none { o -> c.start < o.end && o.start < c.end } }.toList()
+                val spans = spans0 + cmdSpans
                 for (ls in spans) {
                     sp.setSpan(object : android.text.style.ClickableSpan() {
                         override fun onClick(widget: View) { onLinkSpanClick(m, ls) }
