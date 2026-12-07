@@ -628,6 +628,41 @@ class MainActivity : AppCompatActivity() {
         return java.text.SimpleDateFormat("d MMM, HH:mm", java.util.Locale.getDefault()).format(java.util.Date(millis))
     }
 
+    private val epgProgressListener: (EpgRepository.Progress?) -> Unit = { p -> runOnUiThread { showEpgProgress(p) } }
+
+    /** Barra con el avance de la guía (EPG) mientras se descarga y procesa; desaparece al terminar. */
+    private fun showEpgProgress(p: EpgRepository.Progress?) {
+        if (isFinishing || isDestroyed) return
+        val row = binding.epgProgressRow
+        if (p == null) { row.visibility = View.GONE; return }
+        row.visibility = View.VISIBLE
+        val bar = binding.epgProgressBar
+        val text = binding.epgProgressText
+        val what = getString(if (p.downloading) R.string.epg_progress_download else R.string.epg_progress_parse)
+        if (p.fraction < 0f) {
+            bar.isIndeterminate = true
+            text.text = what
+        } else {
+            bar.isIndeterminate = false
+            bar.max = 1000
+            bar.progress = (p.fraction * 1000).toInt()
+            val pct = (p.fraction * 100).toInt()
+            val eta = if (p.etaSec < 0) "" else " · " + getString(R.string.epg_progress_eta,
+                if (p.etaSec >= 60) "${p.etaSec / 60} min ${p.etaSec % 60} s" else "${p.etaSec} s")
+            text.text = "$what $pct %$eta"
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        EpgRepository.addProgressListener(epgProgressListener)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        EpgRepository.removeProgressListener(epgProgressListener)
+    }
+
     override fun onResume() {
         super.onResume()
         syncAceServePolling()
@@ -917,7 +952,7 @@ class MainActivity : AppCompatActivity() {
         val allStreams = data.categories.flatMap { it.streams }
         // Avisos por programa: en cuanto la guía está cargada, se buscan los programas que encajan.
         val appCtx = applicationContext
-        EpgRepository.load(data.epgUrl) {
+        EpgRepository.load(data.epgUrl, appCtx) {
             try { com.example.superplayer.reminder.ProgramAlerts.scan(appCtx, allStreams) } catch (e: Exception) { }
         }
         // Por si algún favorito cambió de logo/url desde la última vez, o se

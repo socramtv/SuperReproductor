@@ -64,31 +64,80 @@ object EpgRepository {
     )
 
     @Volatile private var loadedUrl: String? = null
+    @Volatile private var loadedAt = 0L
     @Volatile private var loading = false
+    @Volatile private var loadingUrl: String? = null
+    @Volatile private var pendingUrl: String? = null
     private val loadedCallbacks = ArrayList<() -> Unit>()
     @Volatile private var byChannel: Map<String, List<Programme>> = emptyMap()
 
-    /**
-     * Lanza la descarga/parseo en un hilo aparte si `epgUrl` no es nulo/vacío
-     * y no es ya la URL que tenemos cargada (o en curso). Se puede llamar
-     * cada vez que se carga una lista sin problema: si es la misma URL de
-     * siempre, no vuelve a descargar nada.
-     */
+    /** Una guía descargada no se vuelve a bajar hasta pasadas 8 horas (en memoria y en el archivo de caché). */
+    private const val MAX_AGE_MS = 8L * 3_600_000L
+    private var cacheDir: java.io.File? = null
+    private val memCache = LinkedHashMap<String, Pair<Long, Map<String, List<Programme>>>>()
+
+    /** Avance de la carga de la guía: [fraction] de 0 a 1 (-1 = no se sabe), [etaSec] segundos que quedan (-1 = no se sabe), [downloading] true al descargar y false al procesar. */
+    data class Progress(val fraction: Float, val etaSec: Int, val downloading: Boolean)
+
+    @Volatile private var currentProgress: Progress? = null
+    private val progressListeners = java.util.concurrent.CopyOnWriteArrayList<(Progress?) -> Unit>()
+
+    fun addProgressListener(l: (Progress?) -> Unit) {
+        progressListeners.add(l)
+        l(currentProgress)
+    }
+
+    fun removeProgressListener(l: (Progress?) -> Unit) { progressListeners.remove(l) }
+
+    private fun publish(p: Progress?) {
+        currentProgress = p
+        for (l in progressListeners) try { l(p) } catch (e: Exception) { }
+    }
+
     /** Separa una o varias URLs de guía (por saltos de línea o por comas seguidas de http/https). */
     fun splitUrls(raw: String): List<String> =
         raw.split(Regex("""[\r\n]+|,\s*(?=https?://)""")).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
 
-    fun load(epgUrl: String?, onLoaded: (() -> Unit)? = null) {
+    /**
+     * Lanza la descarga/parseo en un hilo aparte si `epgUrl` no es nulo/vacío. Si esa guía ya se cargó hace
+     * menos de 8 horas (en memoria o en el archivo de caché) no se vuelve a descargar: se puede llamar cada
+     * vez que se cambia de lista sin problema. Mientras carga, [addProgressListener] avisa del avance.
+     */
+    fun load(epgUrl: String?, ctx: android.content.Context? = null, onLoaded: (() -> Unit)? = null) {
         val url = epgUrl?.trim()
         if (url == null || url.isEmpty()) return
-        // Ya cargada: [onLoaded] se llama enseguida (en un hilo aparte).
-        if (url == loadedUrl) {
+        if (ctx != null && cacheDir == null) {
+            try { cacheDir = java.io.File(ctx.applicationContext.cacheDir, "epg").also { it.mkdirs() } } catch (e: Exception) { }
+        }
+        // Ya cargada y reciente: [onLoaded] se llama enseguida (en un hilo aparte).
+        if (url == loadedUrl && System.currentTimeMillis() - loadedAt < MAX_AGE_MS) {
             if (onLoaded != null) Thread { onLoaded() }.start()
             return
         }
         if (onLoaded != null) synchronized(loadedCallbacks) { loadedCallbacks.add(onLoaded) }
-        if (loading) return
-        loading = true
+        synchronized(this) {
+            if (loading) {
+                if (url != loadingUrl) pendingUrl = url // se carga al acabar la de ahora
+                return
+            }
+            loading = true
+            loadingUrl = url
+        }
+        startLoad(url)
+    }
+
+    private fun memGet(u: String): Map<String, List<Programme>>? = synchronized(memCache) {
+        val e = memCache[u] ?: return null
+        if (System.currentTimeMillis() - e.first >= MAX_AGE_MS) { memCache.remove(u); null } else e.second
+    }
+
+    private fun memPut(u: String, m: Map<String, List<Programme>>) = synchronized(memCache) {
+        memCache.remove(u)
+        memCache[u] = System.currentTimeMillis() to m
+        while (memCache.size > 2) memCache.remove(memCache.keys.first())
+    }
+
+    private fun startLoad(url: String) {
         Thread {
             // Prioridad baja: que analizar la guía no frene la pantalla mientras se abre la app.
             try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND) } catch (e: Exception) { }
@@ -98,25 +147,42 @@ object EpgRepository {
                 val merged = LinkedHashMap<String, List<Programme>>()
                 var failures = 0
                 val urls = splitUrls(url)
-                for (u in urls) {
-                    try { for ((k, v) in fetchAndParse(u)) merged.putIfAbsent(k, v) } catch (e: Exception) { failures++ }
+                val t0 = System.currentTimeMillis()
+                for ((i, u) in urls.withIndex()) {
+                    try { for ((k, v) in obtain(u, i, urls.size, t0)) merged.putIfAbsent(k, v) } catch (e: Exception) { failures++ }
                 }
                 if (urls.isEmpty() || failures == urls.size) throw java.io.IOException("sin guía")
                 val parsed: Map<String, List<Programme>> = merged
                 byChannel = parsed
                 loadedUrl = url
-                val callbacks = synchronized(loadedCallbacks) {
-                    val copy = ArrayList(loadedCallbacks)
-                    loadedCallbacks.clear()
-                    copy
-                }
-                for (callback in callbacks) {
-                    try { callback() } catch (e: Exception) { }
+                loadedAt = System.currentTimeMillis()
+                publish(null)
+                if (pendingUrl == null) {
+                    val callbacks = synchronized(loadedCallbacks) {
+                        val copy = ArrayList(loadedCallbacks)
+                        loadedCallbacks.clear()
+                        copy
+                    }
+                    for (callback in callbacks) {
+                        try { callback() } catch (e: Exception) { }
+                    }
                 }
             } catch (e: Exception) {
                 // Sin EPG para esta URL; el resto de la app sigue igual.
+                publish(null)
             } finally {
-                loading = false
+                val next: String?
+                synchronized(this) {
+                    next = pendingUrl
+                    pendingUrl = null
+                    loading = false
+                    loadingUrl = null
+                }
+                if (next != null && !(next == loadedUrl && System.currentTimeMillis() - loadedAt < MAX_AGE_MS)) load(next)
+                else if (next != null) {
+                    val callbacks = synchronized(loadedCallbacks) { val c = ArrayList(loadedCallbacks); loadedCallbacks.clear(); c }
+                    for (callback in callbacks) try { callback() } catch (e: Exception) { }
+                }
             }
         }.start()
     }
@@ -283,36 +349,98 @@ object EpgRepository {
         return cal.timeInMillis
     }
 
-    private fun fetchAndParse(urlString: String): Map<String, List<Programme>> {
+    /** Cuenta los bytes leídos del archivo para saber cuánto falta por procesar. */
+    private class CountingStream(input: InputStream, val onBytes: (Long) -> Unit) : java.io.FilterInputStream(input) {
+        var count = 0L
+        override fun read(): Int { val r = super.read(); if (r >= 0) { count++; tick() }; return r }
+        override fun read(b: ByteArray, off: Int, len: Int): Int { val r = super.read(b, off, len); if (r > 0) { count += r; tick() }; return r }
+        private var last = 0L
+        private fun tick() { val n = System.nanoTime(); if (n - last > 250_000_000L) { last = n; onBytes(count) } }
+    }
+
+    /** Avance total: la guía [idx] de [n] va por [f] (0–1); el tiempo que queda se estima con lo que se lleva. */
+    private fun report(f: Float, idx: Int, n: Int, t0: Long, downloading: Boolean) {
+        val total = ((idx + f.coerceIn(0f, 1f)) / n).coerceIn(0f, 1f)
+        val elapsed = (System.currentTimeMillis() - t0) / 1000.0
+        val eta = if (total > 0.04f && elapsed > 1.0) ((elapsed / total) * (1 - total)).toInt().coerceAtLeast(1) else -1
+        publish(Progress(total, eta, downloading))
+    }
+
+    /** Guía ya procesada de una URL: de la memoria, del archivo de caché (menos de 8 h) o descargándola. */
+    private fun obtain(u: String, idx: Int, n: Int, t0: Long): Map<String, List<Programme>> {
+        memGet(u)?.let { return it }
+        val dir = cacheDir
+        val file = if (dir != null) java.io.File(dir, "epg_" + Integer.toHexString(u.hashCode()) + ".bin")
+                   else java.io.File.createTempFile("epg", ".tmp")
+        val fresh = dir != null && file.exists() && file.length() > 0 && System.currentTimeMillis() - file.lastModified() < MAX_AGE_MS
+        try {
+            if (!fresh) download(u, file, idx, n, t0)
+            val parsed = try { parseFile(file, idx, n, t0, if (fresh) 0f else DOWNLOAD_SHARE) } catch (e: Exception) { file.delete(); throw e }
+            memPut(u, parsed)
+            return parsed
+        } finally {
+            if (dir == null) file.delete()
+        }
+    }
+
+    private fun download(urlString: String, dest: java.io.File, idx: Int, n: Int, t0: Long) {
         val connection = URL(urlString).openConnection() as HttpURLConnection
         connection.connectTimeout = 15_000
         connection.readTimeout = 30_000
         connection.instanceFollowRedirects = true
+        val tmp = java.io.File(dest.path + ".part")
         try {
             connection.connect()
-            BufferedInputStream(connection.inputStream).use { raw ->
-                // Muchos proveedores de EPG sirven un .xml.gz (o .json.gz) directo
-                // sin avisar bien por cabeceras HTTP; se detecta por los propios
-                // bytes (firma gzip 0x1f 0x8b), no por la URL ni por Content-Encoding.
-                raw.mark(2)
-                val b0 = raw.read()
-                val b1 = raw.read()
-                raw.reset()
-                val isGzip = b0 == 0x1f && (b1 and 0xff) == 0x8b
-                val decoded: InputStream = if (isGzip) GZIPInputStream(raw) else raw
-                val buffered = if (decoded is BufferedInputStream) decoded else BufferedInputStream(decoded)
-
-                // Además de XMLTV, listas públicas tipo tdtchannels.com sirven su
-                // EPG en JSON propio; se distingue mirando el primer carácter no
-                // vacío del contenido ya descomprimido, sin tocar la URL.
-                return if (looksLikeJson(buffered)) {
-                    parseJsonEpg(buffered)
-                } else {
-                    parseXmlTv(buffered)
+            val len = connection.contentLengthLong
+            report(0f, idx, n, t0, true)
+            if (len <= 0) publish(Progress(-1f, -1, true))
+            var done = 0L
+            var last = 0L
+            connection.inputStream.use { input ->
+                tmp.outputStream().use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val r = input.read(buf)
+                        if (r < 0) break
+                        out.write(buf, 0, r)
+                        done += r
+                        val now = System.nanoTime()
+                        if (len > 0 && now - last > 250_000_000L) {
+                            last = now
+                            report((done.toFloat() / len).coerceAtMost(0.99f) * DOWNLOAD_SHARE, idx, n, t0, true)
+                        }
+                    }
                 }
             }
+            if (tmp.length() == 0L) throw java.io.IOException("vacía")
+            dest.delete()
+            if (!tmp.renameTo(dest)) throw java.io.IOException("no se pudo guardar")
         } finally {
+            tmp.delete()
             connection.disconnect()
+        }
+    }
+
+    /** Parte del trabajo de una guía que se le asigna a la descarga (el resto es procesarla). */
+    private const val DOWNLOAD_SHARE = 0.5f
+
+    private fun parseFile(file: java.io.File, idx: Int, n: Int, t0: Long, base: Float): Map<String, List<Programme>> {
+        val size = file.length().coerceAtLeast(1L)
+        val counter = CountingStream(java.io.FileInputStream(file)) { bytes ->
+            report(base + (bytes.toFloat() / size).coerceAtMost(1f) * (1f - base), idx, n, t0, false)
+        }
+        BufferedInputStream(counter).use { raw ->
+            // Muchos proveedores de EPG sirven un .xml.gz (o .json.gz) directo
+            // sin avisar bien por cabeceras HTTP; se detecta por los propios
+            // bytes (firma gzip 0x1f 0x8b), no por la URL ni por Content-Encoding.
+            raw.mark(2)
+            val b0 = raw.read()
+            val b1 = raw.read()
+            raw.reset()
+            val isGzip = b0 == 0x1f && (b1 and 0xff) == 0x8b
+            val decoded: InputStream = if (isGzip) GZIPInputStream(raw) else raw
+            val buffered = if (decoded is BufferedInputStream) decoded else BufferedInputStream(decoded)
+            return if (looksLikeJson(buffered)) parseJsonEpg(buffered) else parseXmlTv(buffered)
         }
     }
 

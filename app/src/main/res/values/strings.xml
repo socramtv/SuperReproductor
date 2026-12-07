@@ -1203,6 +1203,9 @@
     <string name="tile_prev_now_off">Vista previa desactivada</string>
     <string name="tile_trailer_fail">Vista previa del tráiler no disponible: %1$s</string>
     <!-- Lector de libros (PDF y EPUB) -->
+    <string name="epg_progress_download">Guía de programación: descargando</string>
+    <string name="epg_progress_parse">Guía de programación: procesando</string>
+    <string name="epg_progress_eta">quedan ~%1$s</string>
     <string name="book_read">Leer</string>
     <string name="book_error">No se puede abrir este libro</string>
     <string name="book_toc">☰ Índice</string>

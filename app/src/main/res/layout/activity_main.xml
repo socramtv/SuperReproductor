@@ -254,6 +254,35 @@
 
     </LinearLayout>
 
+    <!-- Avance de la guía (EPG) mientras se descarga y procesa (ver MainActivity.showEpgProgress). -->
+    <LinearLayout
+        android:id="@+id/epgProgressRow"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingStart="20dp"
+        android:paddingEnd="20dp"
+        android:paddingTop="4dp"
+        android:paddingBottom="4dp"
+        android:visibility="gone">
+
+        <ProgressBar
+            android:id="@+id/epgProgressBar"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="6dp"
+            android:progressTint="@color/primary"
+            android:indeterminateTint="@color/primary" />
+
+        <TextView
+            android:id="@+id/epgProgressText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:textColor="@color/on_surface_muted"
+            android:textSize="12sp" />
+    </LinearLayout>
+
     <!-- Solo en la lista 2 (Acestream+): abre AceServe, que tiene que estar en marcha para reproducir.
          El título se pone rojo si AceServe está cerrado y verde si está abierto (ver MainActivity.updateAceServeState). -->
     <LinearLayout
