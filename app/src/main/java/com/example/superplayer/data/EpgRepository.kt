@@ -75,7 +75,8 @@ object EpgRepository {
     private const val MAX_AGE_MS = 8L * 3_600_000L
     private var cacheDir: java.io.File? = null
     /** Guías procesadas que se guardan en memoria a la vez (una por dirección): así cambiar entre listas no obliga a procesarlas otra vez. */
-    private const val MEM_ENTRIES = 8
+    private const val MEM_ENTRIES = 12
+    private const val SOFT_ENTRIES = 30
     private val memCache = LinkedHashMap<String, Pair<Long, Map<String, List<Programme>>>>()
 
     /** Avance de la carga de la guía: [fraction] de 0 a 1 (-1 = no se sabe), [etaSec] segundos que quedan (-1 = no se sabe), [downloading] true al descargar y false al procesar. */
@@ -142,15 +143,31 @@ object EpgRepository {
         startLoad(url)
     }
 
+    /** Las últimas [MEM_ENTRIES] guías van en memoria "firme"; las más viejas (hasta [SOFT_ENTRIES]) se guardan con referencia blanda: solo las suelta el sistema si le falta memoria. */
+    private val softCache = LinkedHashMap<String, Pair<Long, java.lang.ref.SoftReference<Map<String, List<Programme>>>>>()
+
     private fun memGet(u: String): Map<String, List<Programme>>? = synchronized(memCache) {
-        val e = memCache[u] ?: return null
-        if (System.currentTimeMillis() - e.first >= MAX_AGE_MS) { memCache.remove(u); null } else e.second
+        val e = memCache[u]
+        if (e != null) {
+            if (System.currentTimeMillis() - e.first >= MAX_AGE_MS) { memCache.remove(u); return null }
+            return e.second
+        }
+        val s = softCache[u] ?: return null
+        val m = s.second.get()
+        if (m == null || System.currentTimeMillis() - s.first >= MAX_AGE_MS) { softCache.remove(u); return null }
+        return m
     }
 
     private fun memPut(u: String, m: Map<String, List<Programme>>) = synchronized(memCache) {
+        softCache.remove(u)
         memCache.remove(u)
         memCache[u] = System.currentTimeMillis() to m
-        while (memCache.size > MEM_ENTRIES) memCache.remove(memCache.keys.first())
+        while (memCache.size > MEM_ENTRIES) {
+            val k = memCache.keys.first()
+            val old = memCache.remove(k)
+            if (old != null) softCache[k] = old.first to java.lang.ref.SoftReference(old.second)
+        }
+        while (softCache.size > SOFT_ENTRIES) softCache.remove(softCache.keys.first())
     }
 
     private fun startLoad(url: String) {
