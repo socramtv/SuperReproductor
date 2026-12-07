@@ -74,6 +74,8 @@ object EpgRepository {
     /** Una guía descargada no se vuelve a bajar hasta pasadas 8 horas (en memoria y en el archivo de caché). */
     private const val MAX_AGE_MS = 8L * 3_600_000L
     private var cacheDir: java.io.File? = null
+    /** Guías procesadas que se guardan en memoria a la vez (una por dirección): así cambiar entre listas no obliga a procesarlas otra vez. */
+    private const val MEM_ENTRIES = 8
     private val memCache = LinkedHashMap<String, Pair<Long, Map<String, List<Programme>>>>()
 
     /** Avance de la carga de la guía: [fraction] de 0 a 1 (-1 = no se sabe), [etaSec] segundos que quedan (-1 = no se sabe), [downloading] true al descargar y false al procesar. */
@@ -114,6 +116,20 @@ object EpgRepository {
             if (onLoaded != null) Thread { onLoaded() }.start()
             return
         }
+        // Todas las guías de esta lista ya están procesadas en memoria: se usan al instante, sin hilo ni barra.
+        if (!loading) {
+            val urls = splitUrls(url)
+            val parts = urls.map { memGet(it) }
+            if (urls.isNotEmpty() && parts.all { it != null }) {
+                val merged = LinkedHashMap<String, List<Programme>>()
+                for (m in parts) for ((k, v) in m!!) merged.putIfAbsent(k, v)
+                byChannel = merged
+                loadedUrl = url
+                loadedAt = System.currentTimeMillis()
+                if (onLoaded != null) Thread { onLoaded() }.start()
+                return
+            }
+        }
         if (onLoaded != null) synchronized(loadedCallbacks) { loadedCallbacks.add(onLoaded) }
         synchronized(this) {
             if (loading) {
@@ -134,7 +150,7 @@ object EpgRepository {
     private fun memPut(u: String, m: Map<String, List<Programme>>) = synchronized(memCache) {
         memCache.remove(u)
         memCache[u] = System.currentTimeMillis() to m
-        while (memCache.size > 2) memCache.remove(memCache.keys.first())
+        while (memCache.size > MEM_ENTRIES) memCache.remove(memCache.keys.first())
     }
 
     private fun startLoad(url: String) {
