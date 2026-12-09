@@ -424,14 +424,46 @@ class PlayerActivity : AppCompatActivity() {
 
     private var externalOfferShown = false
 
+    // Enlaces que dicen ser HLS (.m3u8) pero entregan vídeo MPEG-TS directo: se recuerdan (sin el token) para abrirlos así desde el principio.
+    private val tsPrefs get() = getSharedPreferences("ts_direct", MODE_PRIVATE)
+    private var tsPlayingKey: String? = null
+    private var tsFromMemory = false
+
+    private fun tsKey(url: String) = url.substringBefore('?').take(200)
+
+    private fun applyTsMemory(s: Stream): Stream {
+        if (s.type.trim().uppercase() == "TS" && tsPlayingKey != null) return s // reintento ya convertido: se conserva lo que se está probando
+        if (s.drm != null || s.type.trim().uppercase() !in setOf("HLS", "M3U8")) { tsPlayingKey = null; tsFromMemory = false; return s }
+        val k = tsKey(s.url)
+        if (!tsPrefs.contains(k)) { tsPlayingKey = null; tsFromMemory = false; return s }
+        tsPlayingKey = k
+        tsFromMemory = true
+        return s.copy(type = "TS")
+    }
+
+    private fun rememberTs() {
+        val k = tsPlayingKey ?: return
+        tsPlayingKey = null
+        val p = tsPrefs
+        if (p.all.size >= 300) p.edit().clear().apply()
+        p.edit().putBoolean(k, true).apply()
+    }
+
     private fun scheduleAutoReconnectOrShowError(error: PlaybackException) {
         val stream = currentStream
         if (stream == null || isFinishing || isDestroyed) return
+        // Un enlace recordado como TS directo que falla sin haber llegado a reproducir: se olvida y se vuelve a probar como HLS.
+        if (tsFromMemory && tsPlayingKey != null) {
+            tsPrefs.edit().remove(tsPlayingKey).apply()
+            tsPlayingKey = null
+            tsFromMemory = false
+        }
         // Enlace que dice ser HLS (.m3u8) pero que, tras las redirecciones, entrega vídeo MPEG-TS directo (típico de IPTV tipo Xtream):
         // el manifiesto sale «mal formado»; se vuelve a abrir como vídeo continuo, sin lista HLS.
         if (error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED &&
             stream.type.trim().uppercase() in setOf("HLS", "M3U8") && stream.drm == null) {
-            Toast.makeText(this, "No es una lista HLS: probando como vídeo directo (TS)…", Toast.LENGTH_SHORT).show()
+            tsPlayingKey = tsKey(stream.url)
+            tsFromMemory = false
             currentStream = stream.copy(type = "TS")
             autoReconnectAttempts = 0
             reconnectNow()
@@ -791,6 +823,7 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_READY) { tsFromMemory = false; rememberTs() }
             if (playbackState == Player.STATE_ENDED) {
                 currentStream?.let { com.example.superplayer.telegram.TgWatched.onEnded(this@PlayerActivity, it.url) }
                 startNextEpisodeCountdown()
@@ -2014,7 +2047,8 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
-    private fun onStreamResolved(stream: Stream) {
+    private fun onStreamResolved(stream0: Stream) {
+        val stream = applyTsMemory(stream0)
         val minutes = AppPrefs.getTimeShiftMinutes(this)
         timeShiftActive = false
         binding.timeShiftBar.visibility = View.GONE
