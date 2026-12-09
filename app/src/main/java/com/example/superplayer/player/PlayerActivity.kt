@@ -491,6 +491,7 @@ class PlayerActivity : AppCompatActivity() {
             ).show()
             return
         }
+        if (autoReconnectAttempts == 0 && error.errorCodeName.contains("MALFORMED")) probeServerResponse(stream.url)
         val delayMs = RECONNECT_DELAYS_MS[autoReconnectAttempts]
         autoReconnectAttempts++
         Toast.makeText(this, getString(R.string.player_reconnecting) + "\n" + error.errorCodeName + (error.message?.let { " · " + it.take(120) } ?: ""), Toast.LENGTH_LONG).show()
@@ -500,6 +501,27 @@ class PlayerActivity : AppCompatActivity() {
         }
         pendingReconnectRunnable = runnable
         reconnectHandler.postDelayed(runnable, delayMs)
+    }
+
+    /** Diagnóstico de «manifiesto mal formado»: pide la URL aparte y muestra qué contesta el servidor (código, tipo y primeros caracteres). */
+    private fun probeServerResponse(url: String) {
+        Thread {
+            val msg = try {
+                val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+                c.connectTimeout = 10_000
+                c.readTimeout = 15_000
+                c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
+                val code = c.responseCode
+                val type = c.contentType.orEmpty()
+                val body = (if (code >= 400) c.errorStream else c.inputStream)?.use { it.readBytes().take(160).toByteArray() } ?: ByteArray(0)
+                val text = String(body, Charsets.UTF_8).replace(Regex("\\s+"), " ").trim().take(110)
+                c.disconnect()
+                "Servidor: HTTP $code · $type\n$text"
+            } catch (e: Exception) {
+                "Servidor: ${e.javaClass.simpleName} ${e.message.orEmpty().take(80)}"
+            }
+            runOnUiThread { if (!isFinishing && !isDestroyed) Toast.makeText(this, msg, Toast.LENGTH_LONG).show() }
+        }.start()
     }
 
     /** Vuelve a pedir el canal ya (se relee currentStream por si ha cambiado de canal mientras se esperaba). */
