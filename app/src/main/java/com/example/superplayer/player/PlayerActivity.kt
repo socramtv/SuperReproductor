@@ -526,8 +526,19 @@ class PlayerActivity : AppCompatActivity() {
                         continue
                     }
                     val type = c.contentType.orEmpty()
-                    val body = (if (code >= 400) c.errorStream else c.inputStream)?.use { it.readBytes().take(160).toByteArray() } ?: ByteArray(0)
-                    val text = String(body, Charsets.UTF_8).replace(Regex("\\s+"), " ").trim().take(100)
+                    // Solo los primeros bytes: la respuesta puede ser un flujo de vídeo sin fin.
+                    val buf = ByteArray(160)
+                    var n = 0
+                    (if (code >= 400) c.errorStream else c.inputStream)?.use { ins ->
+                        while (n < buf.size) { val r = ins.read(buf, n, buf.size - n); if (r <= 0) break; n += r }
+                    }
+                    val printable = n > 0 && (0 until n).count { buf[it] in 32..126 || buf[it] == 10.toByte() || buf[it] == 13.toByte() } > n * 0.9
+                    val text = when {
+                        n == 0 -> "(vacío)"
+                        printable -> String(buf, 0, n, Charsets.UTF_8).replace(Regex("\\s+"), " ").trim().take(100)
+                        buf[0] == 0x47.toByte() -> "vídeo MPEG-TS directo (no es una lista HLS)"
+                        else -> "datos binarios " + (0 until minOf(n, 8)).joinToString(" ") { "%02x".format(buf[it]) }
+                    }
                     c.disconnect()
                     result = "Final: HTTP $code · $type\n$text"
                     break
