@@ -507,16 +507,32 @@ class PlayerActivity : AppCompatActivity() {
     private fun probeServerResponse(url: String) {
         Thread {
             val msg = try {
-                val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
-                c.connectTimeout = 10_000
-                c.readTimeout = 15_000
-                c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
-                val code = c.responseCode
-                val type = c.contentType.orEmpty()
-                val body = (if (code >= 400) c.errorStream else c.inputStream)?.use { it.readBytes().take(160).toByteArray() } ?: ByteArray(0)
-                val text = String(body, Charsets.UTF_8).replace(Regex("\\s+"), " ").trim().take(110)
-                c.disconnect()
-                "Servidor: HTTP $code · $type\n$text"
+                var cur = url
+                val chain = StringBuilder()
+                var result = ""
+                for (hop in 0 until 6) {
+                    val c = java.net.URL(cur).openConnection() as java.net.HttpURLConnection
+                    c.instanceFollowRedirects = false
+                    c.connectTimeout = 10_000
+                    c.readTimeout = 15_000
+                    c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
+                    val code = c.responseCode
+                    val loc = c.getHeaderField("Location")
+                    if (code in 300..399 && loc != null) {
+                        val next = java.net.URL(java.net.URL(cur), loc).toString()
+                        chain.append("$code → ").append(next.substringBefore('?').take(70)).append("\n")
+                        c.disconnect()
+                        cur = next
+                        continue
+                    }
+                    val type = c.contentType.orEmpty()
+                    val body = (if (code >= 400) c.errorStream else c.inputStream)?.use { it.readBytes().take(160).toByteArray() } ?: ByteArray(0)
+                    val text = String(body, Charsets.UTF_8).replace(Regex("\\s+"), " ").trim().take(100)
+                    c.disconnect()
+                    result = "Final: HTTP $code · $type\n$text"
+                    break
+                }
+                chain.toString() + result
             } catch (e: Exception) {
                 "Servidor: ${e.javaClass.simpleName} ${e.message.orEmpty().take(80)}"
             }
