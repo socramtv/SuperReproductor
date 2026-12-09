@@ -427,6 +427,16 @@ class PlayerActivity : AppCompatActivity() {
     private fun scheduleAutoReconnectOrShowError(error: PlaybackException) {
         val stream = currentStream
         if (stream == null || isFinishing || isDestroyed) return
+        // Enlace que dice ser HLS (.m3u8) pero que, tras las redirecciones, entrega vídeo MPEG-TS directo (típico de IPTV tipo Xtream):
+        // el manifiesto sale «mal formado»; se vuelve a abrir como vídeo continuo, sin lista HLS.
+        if (error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED &&
+            stream.type.trim().uppercase() in setOf("HLS", "M3U8") && stream.drm == null) {
+            Toast.makeText(this, "No es una lista HLS: probando como vídeo directo (TS)…", Toast.LENGTH_SHORT).show()
+            currentStream = stream.copy(type = "TS")
+            autoReconnectAttempts = 0
+            reconnectNow()
+            return
+        }
         // Formato que ExoPlayer no sabe leer (típico del .avi/.wmv de Telegram): reintentar no sirve; se ofrece otra app (VLC, MX Player…).
         val unsupported = error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
             error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED ||
