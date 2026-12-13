@@ -481,7 +481,11 @@ class TelegramAccountActivity : AppCompatActivity() {
             }
             TgAuthState.WAIT_CODE -> {
                 showMessage(getString(R.string.tgacc_tap_to_login))
-                askText(R.string.tgacc_code_title, R.string.tgacc_code_hint, InputType.TYPE_CLASS_NUMBER) { b.sendCode(it) }
+                // Teclado de texto: el código puede llevar letras además de números (también se aceptan espacios, que se quitan).
+                askText(
+                    R.string.tgacc_code_title, R.string.tgacc_code_hint,
+                    InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                ) { b.sendCode(it.filter { c -> !c.isWhitespace() }) }
             }
             TgAuthState.WAIT_PASSWORD -> {
                 showMessage(getString(R.string.tgacc_tap_to_login))
