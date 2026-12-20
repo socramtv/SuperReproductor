@@ -449,6 +449,12 @@
     <string name="tgacc_connecting">Conectando con Telegram…</string>
     <string name="tgacc_tap_to_login">Toca aquí para continuar el inicio de sesión</string>
     <string name="tgacc_phone_title">Tu número de teléfono</string>
+    <string name="tgacc_qr_use">Con código QR</string>
+    <string name="tgacc_qr_title">Iniciar sesión con QR</string>
+    <string name="tgacc_qr_help">Escanéalo con Telegram en otro móvil: Ajustes → Dispositivos → Añadir dispositivo. Si lo ves en el mismo móvil, pulsa «Abrir en Telegram».</string>
+    <string name="tgacc_qr_open">Abrir en Telegram</string>
+    <string name="tgacc_qr_phone">Usar teléfono</string>
+    <string name="tgacc_qr_noapp">No se pudo abrir Telegram</string>
     <string name="tgacc_phone_hint">+34600123456</string>
     <string name="tgacc_code_title">Código que te envía Telegram</string>
     <string name="tgacc_code_hint">Código</string>

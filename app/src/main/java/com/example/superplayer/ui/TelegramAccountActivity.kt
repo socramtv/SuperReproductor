@@ -477,7 +477,11 @@ class TelegramAccountActivity : AppCompatActivity() {
             TgAuthState.STARTING -> showMessage(getString(R.string.tgacc_connecting))
             TgAuthState.WAIT_PHONE -> {
                 showMessage(getString(R.string.tgacc_tap_to_login))
-                askText(R.string.tgacc_phone_title, R.string.tgacc_phone_hint, InputType.TYPE_CLASS_PHONE) { b.sendPhone(it) }
+                askText(R.string.tgacc_phone_title, R.string.tgacc_phone_hint, InputType.TYPE_CLASS_PHONE, qrButton = true) { b.sendPhone(it) }
+            }
+            TgAuthState.WAIT_QR -> {
+                showMessage(getString(R.string.tgacc_tap_to_login))
+                showQrDialog(b)
             }
             TgAuthState.WAIT_CODE -> {
                 showMessage(getString(R.string.tgacc_tap_to_login))
@@ -524,7 +528,65 @@ class TelegramAccountActivity : AppCompatActivity() {
     private var openDialog: AlertDialog? = null
     private var cacheCleaned = false
 
-    private fun askText(titleRes: Int, hintRes: Int, inputType: Int, onOk: (String) -> Unit) {
+    private var qrImage: android.widget.ImageView? = null
+    private var qrCancelled = false
+
+    private fun qrBitmap(text: String, size: Int = 640): android.graphics.Bitmap {
+        val m = com.google.zxing.qrcode.QRCodeWriter().encode(
+            text, com.google.zxing.BarcodeFormat.QR_CODE, size, size,
+            mapOf(com.google.zxing.EncodeHintType.MARGIN to 2)
+        )
+        val px = IntArray(size * size)
+        for (y in 0 until size) for (x in 0 until size) px[y * size + x] = if (m.get(x, y)) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
+        return android.graphics.Bitmap.createBitmap(px, size, size, android.graphics.Bitmap.Config.ARGB_8888)
+    }
+
+    /** Inicio de sesión con código QR: se escanea con Telegram en otro móvil (Ajustes → Dispositivos → Añadir dispositivo). El QR se renueva solo. */
+    private fun showQrDialog(b: TgAccountBackend) {
+        if (qrCancelled) return
+        val link = b.qrLink() ?: return
+        val bmp = try { qrBitmap(link) } catch (e: Exception) { null } ?: return
+        val shown = qrImage
+        if (shown != null && openDialog?.isShowing == true) { shown.setImageBitmap(bmp); return }
+        openDialog?.dismiss()
+        val density = resources.displayMetrics.density
+        val img = android.widget.ImageView(this).apply {
+            setImageBitmap(bmp)
+            setBackgroundColor(0xFFFFFFFF.toInt())
+            setPadding((8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
+        }
+        qrImage = img
+        val txt = TextView(this).apply {
+            text = getString(R.string.tgacc_qr_help)
+            textSize = 15f
+            gravity = android.view.Gravity.CENTER
+            setPadding(0, (12 * density).toInt(), 0, 0)
+        }
+        val side = minOf((resources.displayMetrics.widthPixels * 0.6f).toInt(), (resources.displayMetrics.heightPixels * 0.5f).toInt(), (320 * density).toInt())
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER_HORIZONTAL
+            val pad = (20 * density).toInt()
+            setPadding(pad, pad / 2, pad, 0)
+            addView(img, LinearLayout.LayoutParams(side, side))
+            addView(txt, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        openDialog = AlertDialog.Builder(this)
+            .setTitle(R.string.tgacc_qr_title)
+            .setView(box)
+            .setPositiveButton(R.string.tgacc_qr_open) { _, _ ->
+                // En el mismo móvil no se puede escanear: se abre el enlace en la app de Telegram, que pide confirmar.
+                val l = b.qrLink()
+                try { if (l != null) startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(l))) }
+                catch (e: Exception) { Toast.makeText(this, R.string.tgacc_qr_noapp, Toast.LENGTH_LONG).show() }
+            }
+            .setNeutralButton(R.string.tgacc_qr_phone) { _, _ -> qrCancelled = true; state = TgAuthState.WAIT_PHONE; promptForState() }
+            .setNegativeButton(android.R.string.cancel) { _, _ -> qrCancelled = true }
+            .setOnCancelListener { qrCancelled = true }
+            .show()
+    }
+
+    private fun askText(titleRes: Int, hintRes: Int, inputType: Int, qrButton: Boolean = false, onOk: (String) -> Unit) {
         openDialog?.dismiss()
         val input = EditText(this).apply {
             hint = getString(hintRes)
@@ -544,6 +606,7 @@ class TelegramAccountActivity : AppCompatActivity() {
                 if (text.isNotBlank()) onOk(text)
             }
             .setNegativeButton(android.R.string.cancel, null)
+            .apply { if (qrButton) setNeutralButton(R.string.tgacc_qr_use) { _, _ -> qrCancelled = false; backend?.requestQr() } }
             .show()
     }
 

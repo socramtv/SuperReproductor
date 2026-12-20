@@ -233,6 +233,10 @@ class TdBackend private constructor(context: Context) : TgAccountBackend {
                 send(p)
             }
             is TdApi.AuthorizationStateWaitPhoneNumber -> setState(TgAuthState.WAIT_PHONE)
+            is TdApi.AuthorizationStateWaitOtherDeviceConfirmation -> {
+                qrLinkValue = auth.link
+                setState(TgAuthState.WAIT_QR)
+            }
             is TdApi.AuthorizationStateWaitCode -> setState(TgAuthState.WAIT_CODE)
             is TdApi.AuthorizationStateWaitPassword -> setState(TgAuthState.WAIT_PASSWORD)
             is TdApi.AuthorizationStateReady -> {
@@ -251,6 +255,14 @@ class TdBackend private constructor(context: Context) : TgAccountBackend {
             else -> listener?.onError("Paso de inicio de sesión no soportado: " + auth.javaClass.simpleName)
         }
     }
+
+    @Volatile private var qrLinkValue: String? = null
+
+    override fun requestQr() {
+        send(TdApi.RequestQrCodeAuthentication(LongArray(0)))
+    }
+
+    override fun qrLink(): String? = qrLinkValue
 
     override fun sendPhone(phone: String) {
         send(TdApi.SetAuthenticationPhoneNumber(phone.trim(), null))

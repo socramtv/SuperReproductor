@@ -4,7 +4,7 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 
-enum class TgAuthState { STARTING, WAIT_PHONE, WAIT_CODE, WAIT_PASSWORD, READY, CLOSED }
+enum class TgAuthState { STARTING, WAIT_PHONE, WAIT_CODE, WAIT_PASSWORD, WAIT_QR, READY, CLOSED }
 
 /** [kind]: channel, group, bot o private. [userId]: el del otro usuario en chats privados y bots (0 si no aplica). */
 data class TgChat(val id: Long, val title: String, val kind: String, val lastDate: Long, val userId: Long = 0L, val unread: Int = 0, val photoId: Int = 0, val live: Boolean = false)
@@ -36,6 +36,9 @@ interface TgAccountBackend {
     fun sendPhone(phone: String)
     fun sendCode(code: String)
     fun sendPassword(password: String)
+    /** Pide iniciar sesión con código QR (se pasa a WAIT_QR; el enlace del QR sale de [qrLink] y se renueva cada poco). */
+    fun requestQr() {}
+    fun qrLink(): String? = null
     fun logOut()
     fun loadChats(onDone: (List<TgChat>) -> Unit)
     /** Mensajes del chat, de más nuevos a más antiguos, a partir de [fromMessageId] (0 = los últimos). */
