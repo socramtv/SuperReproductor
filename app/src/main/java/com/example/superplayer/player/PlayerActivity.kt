@@ -424,6 +424,17 @@ class PlayerActivity : AppCompatActivity() {
 
     private var externalOfferShown = false
 
+    private val stallHandler = Handler(Looper.getMainLooper())
+    private val stallRunnable = Runnable {
+        val c = controller
+        if (c == null || isFinishing || isDestroyed || currentStream == null) return@Runnable
+        val live = c.isCurrentMediaItemLive || c.duration == C.TIME_UNSET
+        if (live && c.playWhenReady && c.playbackState == Player.STATE_BUFFERING) {
+            cancelPendingReconnect()
+            reconnectNow()
+        }
+    }
+
     // Enlaces que dicen ser HLS (.m3u8) pero entregan vídeo MPEG-TS directo: se recuerdan (sin el token) para abrirlos así desde el principio.
     private val tsPrefs get() = getSharedPreferences("ts_direct", MODE_PRIVATE)
     private var tsPlayingKey: String? = null
@@ -536,7 +547,10 @@ class PlayerActivity : AppCompatActivity() {
         if (autoReconnectAttempts == 0 && error.errorCodeName.contains("MALFORMED")) probeServerResponse(stream.url)
         val delayMs = RECONNECT_DELAYS_MS[autoReconnectAttempts]
         autoReconnectAttempts++
-        Toast.makeText(this, getString(R.string.player_reconnecting) + "\n" + error.errorCodeName + (error.message?.let { " · " + it.take(120) } ?: ""), Toast.LENGTH_LONG).show()
+        // Los dos primeros reintentos son silenciosos (casi siempre es un corte de un segundo): el aviso solo sale si sigue sin ir.
+        if (autoReconnectAttempts > 2) {
+            Toast.makeText(this, getString(R.string.player_reconnecting) + "\n" + error.errorCodeName + (error.message?.let { " · " + it.take(120) } ?: ""), Toast.LENGTH_LONG).show()
+        }
         val runnable = Runnable {
             pendingReconnectRunnable = null
             reconnectNow()
@@ -823,6 +837,9 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
+            // Imagen parada en «cargando» sin que llegue ningún error: pasados 25 s se reconecta solo.
+            stallHandler.removeCallbacks(stallRunnable)
+            if (playbackState == Player.STATE_BUFFERING) stallHandler.postDelayed(stallRunnable, 25_000L)
             if (playbackState == Player.STATE_READY) { tsFromMemory = false; rememberTs() }
             if (playbackState == Player.STATE_ENDED) {
                 currentStream?.let { com.example.superplayer.telegram.TgWatched.onEnded(this@PlayerActivity, it.url) }

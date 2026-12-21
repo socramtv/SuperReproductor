@@ -62,8 +62,10 @@ class PlaybackService : MediaSessionService() {
 
         // Poca RAM: el búfer se limita por tamaño (~40 MB) en vez de por tiempo, y lo ya reproducido se descarta (sin búfer hacia atrás).
         val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
-            .setBufferDurationsMs(15_000, 40_000, 1_500, 3_000)
-            .setTargetBufferBytes(40 * 1024 * 1024)
+            // Más colchón para el directo: se empieza a las 2,5 s de búfer y, si se vacía, se espera a tener 6 s antes de seguir
+            // (antes 1,5 s / 3 s): menos parones cuando la conexión se corta un instante.
+            .setBufferDurationsMs(30_000, 60_000, 2_500, 6_000)
+            .setTargetBufferBytes(48 * 1024 * 1024)
             .setPrioritizeTimeOverSizeThresholds(false)
             .setBackBuffer(0, false)
             .build()
