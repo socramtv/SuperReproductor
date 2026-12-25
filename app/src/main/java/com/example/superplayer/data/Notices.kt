@@ -117,7 +117,7 @@ object Notices {
      */
     private fun checkUpdate(app: Context, root: JSONObject) {
         val u = root.optJSONObject("update") ?: return
-        notifyUpdate(app, u.optInt("build", 0), u.optString("url").trim().ifBlank { UpdateChecker.APK_URL }, u.optString("text"))
+        notifyUpdate(app, u.optInt("build", 0), u.optString("url").trim().ifBlank { UpdateChecker.apkUrl(app) }, u.optString("text"))
     }
 
     /** Notificación de «versión nueva» (una sola vez por build). */

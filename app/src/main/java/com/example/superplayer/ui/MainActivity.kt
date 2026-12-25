@@ -1655,11 +1655,14 @@ class MainActivity : AppCompatActivity() {
                 val dlg = androidx.appcompat.app.AlertDialog.Builder(this)
                     .setView(box)
                     .setPositiveButton(android.R.string.ok, null)
-                    .setNeutralButton(R.string.update_download, null)
+                    .setNeutralButton(R.string.update_download_phone, null)
+                    .setNegativeButton(R.string.update_download_tv, null)
                     .create()
                 dlg.show()
                 val dl = dlg.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEUTRAL)
+                val dlTv = dlg.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE)
                 dl.visibility = View.GONE
+                dlTv.visibility = View.GONE
                 Thread {
                     val info = try { com.example.superplayer.data.UpdateChecker.latest(this) } catch (e: Exception) { null }
                     runOnUiThread {
@@ -1670,7 +1673,9 @@ class MainActivity : AppCompatActivity() {
                             upd.text = getString(R.string.update_available, info.build.toString())
                             upd.setTypeface(upd.typeface, android.graphics.Typeface.BOLD)
                             dl.visibility = View.VISIBLE
-                            dl.setOnClickListener { openNoticeUrl(info.url) }
+                            dlTv.visibility = View.VISIBLE
+                            dl.setOnClickListener { openNoticeUrl(com.example.superplayer.data.UpdateChecker.APK_MOVIL) }
+                            dlTv.setOnClickListener { openNoticeUrl(com.example.superplayer.data.UpdateChecker.APK_TV) }
                         }
                     }
                 }.start()

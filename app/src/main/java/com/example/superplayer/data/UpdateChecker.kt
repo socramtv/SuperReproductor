@@ -12,8 +12,15 @@ import java.net.URL
  */
 object UpdateChecker {
     const val REPO = "socramtv/SuperReproductor"
-    /** Enlace fijo: siempre baja el APK de la última release. */
-    const val APK_URL = "https://github.com/$REPO/releases/latest/download/SocramTV.apk"
+    /** Enlaces fijos: siempre bajan el APK de la última release (móvil = arm64; TV = 32 bits, vale en cualquier TV). */
+    const val APK_MOVIL = "https://github.com/$REPO/releases/latest/download/SocramTV-movil.apk"
+    const val APK_TV = "https://github.com/$REPO/releases/latest/download/SocramTV-tv.apk"
+
+    fun isTv(c: Context): Boolean =
+        (c.getSystemService(Context.UI_MODE_SERVICE) as? android.app.UiModeManager)?.currentModeType == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
+
+    /** El APK que le toca a este dispositivo. */
+    fun apkUrl(c: Context): String = if (isTv(c)) APK_TV else APK_MOVIL
 
     class Info(val build: Int, val url: String, val text: String)
 
@@ -32,13 +39,7 @@ object UpdateChecker {
                 if (conn.responseCode in 200..299) {
                     val o = JSONObject(conn.inputStream.bufferedReader().readText())
                     val build = o.optString("tag_name").filter { it.isDigit() }.toIntOrNull() ?: 0
-                    var url = ""
-                    val assets = o.optJSONArray("assets")
-                    if (assets != null) for (i in 0 until assets.length()) {
-                        val u = assets.optJSONObject(i)?.optString("browser_download_url").orEmpty()
-                        if (u.endsWith(".apk", true)) { url = u; break }
-                    }
-                    if (build > 0) best = Info(build, url.ifBlank { APK_URL }, "")
+                    if (build > 0) best = Info(build, apkUrl(c), "")
                 }
             } finally {
                 conn.disconnect()
@@ -47,7 +48,7 @@ object UpdateChecker {
         try {
             val u = JSONObject(AccessControl.cachedText(c) ?: "{}").optJSONObject("update")
             val b = u?.optInt("build", 0) ?: 0
-            if (u != null && b > (best?.build ?: 0)) best = Info(b, u.optString("url").ifBlank { APK_URL }, u.optString("text"))
+            if (u != null && b > (best?.build ?: 0)) best = Info(b, u.optString("url").ifBlank { apkUrl(c) }, u.optString("text"))
         } catch (e: Exception) { }
         return best?.takeIf { it.build > current() }
     }

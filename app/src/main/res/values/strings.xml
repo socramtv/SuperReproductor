@@ -1252,5 +1252,6 @@
     <string name="update_checking">Buscando actualizaciones…</string>
     <string name="update_none">Tienes la última versión.</string>
     <string name="update_available">Hay una nueva actualización: v.%1$s</string>
-    <string name="update_download">Descargar</string>
+    <string name="update_download_phone">Versión móvil</string>
+    <string name="update_download_tv">Versión TV</string>
 </resources>
