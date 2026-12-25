@@ -51,5 +51,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/debug/*.apk SocramTV.apk
+          # Hay varios APK (con y sin TDLib): se publica el de TDLib si existe, si no el primero.
+          apk=$(ls app/build/outputs/apk/debug/*.apk | grep -i withtdlib | head -n 1)
+          [ -z "$apk" ] && apk=$(ls app/build/outputs/apk/debug/*.apk | head -n 1)
+          echo "Publicando: $apk"
+          cp "$apk" SocramTV.apk
           gh release create "v${{ github.run_number }}" SocramTV.apk --title "Socram TV+ v.${{ github.run_number }}" --notes "Build ${{ github.run_number }}" --target "${{ github.sha }}"
