@@ -1531,9 +1531,30 @@ class MainActivity : AppCompatActivity() {
             R.id.action_about -> {
                 val pi = packageManager.getPackageInfo(packageName, 0)
                 val inst = java.text.DateFormat.getDateTimeInstance().format(java.util.Date(pi.lastUpdateTime))
+                val d = resources.displayMetrics.density
+                val box = android.widget.LinearLayout(this).apply {
+                    orientation = android.widget.LinearLayout.VERTICAL
+                    gravity = android.view.Gravity.CENTER_HORIZONTAL
+                    setPadding((24 * d).toInt(), (24 * d).toInt(), (24 * d).toInt(), (8 * d).toInt())
+                    addView(android.widget.ImageView(this@MainActivity).apply {
+                        setImageDrawable(packageManager.getApplicationIcon(applicationInfo))
+                        layoutParams = android.widget.LinearLayout.LayoutParams((88 * d).toInt(), (88 * d).toInt())
+                    })
+                    addView(android.widget.TextView(this@MainActivity).apply {
+                        text = getString(R.string.about_version, pi.versionName ?: "?")
+                        textSize = 20f
+                        gravity = android.view.Gravity.CENTER
+                        setTypeface(typeface, android.graphics.Typeface.BOLD)
+                        setPadding(0, (12 * d).toInt(), 0, (4 * d).toInt())
+                    })
+                    addView(android.widget.TextView(this@MainActivity).apply {
+                        text = getString(R.string.about_date, inst)
+                        textSize = 14f
+                        gravity = android.view.Gravity.CENTER
+                    })
+                }
                 androidx.appcompat.app.AlertDialog.Builder(this)
-                    .setTitle(getString(R.string.about_version, pi.versionName ?: "?"))
-                    .setMessage(getString(R.string.about_package, packageName, inst))
+                    .setView(box)
                     .setPositiveButton(android.R.string.ok, null)
                     .show()
                 true
