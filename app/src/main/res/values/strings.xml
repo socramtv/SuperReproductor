@@ -1249,4 +1249,8 @@
     <string name="news_empty">Todavía no has recibido avisos.</string>
     <string name="news_open">Abrir</string>
     <string name="link_not_found">No se encontró ese canal.</string>
+    <string name="update_checking">Buscando actualizaciones…</string>
+    <string name="update_none">Tienes la última versión.</string>
+    <string name="update_available">Hay una nueva actualización: v.%1$s</string>
+    <string name="update_download">Descargar</string>
 </resources>

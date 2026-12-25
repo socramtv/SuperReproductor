@@ -117,16 +117,19 @@ object Notices {
      */
     private fun checkUpdate(app: Context, root: JSONObject) {
         val u = root.optJSONObject("update") ?: return
-        val build = u.optInt("build", 0)
+        notifyUpdate(app, u.optInt("build", 0), u.optString("url").trim().ifBlank { UpdateChecker.APK_URL }, u.optString("text"))
+    }
+
+    /** Notificación de «versión nueva» (una sola vez por build). */
+    fun notifyUpdate(app: Context, build: Int, url: String, text: String) {
         if (build <= com.example.superplayer.BuildConfig.VERSION_CODE) return
         val p = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (p.getInt("update_seen", 0) >= build) return
         if (!canNotify(app)) return
         val title = app.getString(R.string.update_title, build.toString())
-        val txt = u.optString("text").ifBlank { app.getString(R.string.update_text) }
-        val link = u.optString("url").trim()
-        show(app, title, txt, "update$build", link)
-        addHistory(app, Entry("update$build", title, txt, link, System.currentTimeMillis()))
+        val txt = text.ifBlank { app.getString(R.string.update_text) }
+        show(app, title, txt, "update$build", url)
+        addHistory(app, Entry("update$build", title, txt, url, System.currentTimeMillis()))
         p.edit().putInt("update_seen", build).apply()
     }
 
@@ -168,6 +171,7 @@ object Notices {
 class NoticeWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
     override fun doWork(): Result {
         try { AccessControl.refreshSync(applicationContext) } catch (e: Exception) { }
+        try { UpdateChecker.latest(applicationContext)?.let { Notices.notifyUpdate(applicationContext, it.build, it.url, it.text) } } catch (e: Exception) { }
         return Result.success()
     }
 }

@@ -1443,8 +1443,41 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
-            l.startsWith("http://", true) || l.startsWith("https://", true) ->
+            l.startsWith("http://", true) || l.startsWith("https://", true) -> openNoticeUrl(l)
+        }
+    }
+
+    /** Dirección http(s) de un aviso: listas (.m3u/.json/.txt) → se cargan en el reproductor; vídeo directo → se reproduce; APK/descargas → fuera; el resto → navegador interno. */
+    private fun openNoticeUrl(l: String) {
+        val path = l.substringBefore('?').substringBefore('#').lowercase()
+        when {
+            path.endsWith(".apk") || path.contains("/releases/") ->
                 try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(l))) } catch (e: Exception) { }
+            path.endsWith(".m3u") || path.endsWith(".json") || path.endsWith(".txt") -> {
+                Toast.makeText(this, R.string.loading_list, Toast.LENGTH_SHORT).show()
+                Thread {
+                    val data = try { com.example.superplayer.data.LoadedLists.fetchUrl(this, l) } catch (e: Exception) { null }
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        val total = data?.categories?.sumOf { it.streams.size } ?: 0
+                        if (data == null || total == 0) {
+                            Toast.makeText(this, R.string.web_list_error, Toast.LENGTH_LONG).show()
+                        } else {
+                            com.example.superplayer.data.LoadedLists.add(this, "url", l, com.example.superplayer.data.LoadedLists.nameForUrl(l), total)
+                            homeDismissed = true
+                            setPlaylist(data, "telegram")
+                            Toast.makeText(this, getString(R.string.load_success, data.categories.size, total), Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }.start()
+            }
+            path.endsWith(".m3u8") || path.endsWith(".ts") || path.endsWith(".mp4") || path.endsWith(".mkv") -> {
+                val st = Stream(l.substringAfterLast('/').substringBefore('?'), if (path.endsWith(".m3u8")) "HLS" else if (path.endsWith(".ts")) "TS" else "", l, null, "Aviso")
+                PlayerActivity.pendingStream = st
+                PlayerActivity.pendingChannelList = listOf(st)
+                startActivity(Intent(this, PlayerActivity::class.java))
+            }
+            else -> startActivity(Intent(this, WebActivity::class.java).setData(Uri.parse(l)))
         }
     }
 
@@ -1612,10 +1645,35 @@ class MainActivity : AppCompatActivity() {
                         gravity = android.view.Gravity.CENTER
                     })
                 }
-                androidx.appcompat.app.AlertDialog.Builder(this)
+                val upd = android.widget.TextView(this).apply {
+                    textSize = 14f
+                    gravity = android.view.Gravity.CENTER
+                    setPadding(0, (12 * d).toInt(), 0, 0)
+                    setText(R.string.update_checking)
+                }
+                box.addView(upd)
+                val dlg = androidx.appcompat.app.AlertDialog.Builder(this)
                     .setView(box)
                     .setPositiveButton(android.R.string.ok, null)
-                    .show()
+                    .setNeutralButton(R.string.update_download, null)
+                    .create()
+                dlg.show()
+                val dl = dlg.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEUTRAL)
+                dl.visibility = View.GONE
+                Thread {
+                    val info = try { com.example.superplayer.data.UpdateChecker.latest(this) } catch (e: Exception) { null }
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed || !dlg.isShowing) return@runOnUiThread
+                        if (info == null) {
+                            upd.setText(R.string.update_none)
+                        } else {
+                            upd.text = getString(R.string.update_available, info.build.toString())
+                            upd.setTypeface(upd.typeface, android.graphics.Typeface.BOLD)
+                            dl.visibility = View.VISIBLE
+                            dl.setOnClickListener { openNoticeUrl(info.url) }
+                        }
+                    }
+                }.start()
                 true
             }
             R.id.action_access_log -> {
