@@ -1252,6 +1252,11 @@
     <string name="update_checking">Buscando actualizaciones…</string>
     <string name="update_none">Tienes la última versión.</string>
     <string name="update_available">Hay una nueva actualización: v.%1$s</string>
-    <string name="update_download_phone">Versión móvil</string>
-    <string name="update_download_tv">Versión TV</string>
+    <string name="update_download_phone">Actualizar (móvil)</string>
+    <string name="update_download_tv">Actualizar (TV)</string>
+    <string name="update_downloading">Descargando actualización…</string>
+    <string name="update_downloading_pct">Descargando actualización… %1$d %%</string>
+    <string name="update_download_fail">No se pudo descargar la actualización: %1$s</string>
+    <string name="update_install_fail">No se pudo instalar la actualización: %1$s</string>
+    <string name="update_allow_install">Permite instalar apps a Socram TV+ en la pantalla que se ha abierto y vuelve a pulsar Actualizar.</string>
 </resources>

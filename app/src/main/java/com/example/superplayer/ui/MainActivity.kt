@@ -1447,11 +1447,60 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Baja el APK con una barra de progreso y lo entrega al instalador del sistema (sin navegador: vale en TV). */
+    private fun startInAppUpdate(url: String) {
+        if (!com.example.superplayer.data.AppUpdater.ensureCanInstall(this)) {
+            Toast.makeText(this, R.string.update_allow_install, Toast.LENGTH_LONG).show()
+            return
+        }
+        val d = resources.displayMetrics.density
+        val bar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 1000; isIndeterminate = true }
+        val txt = android.widget.TextView(this).apply { setText(R.string.update_downloading); textSize = 15f; setPadding(0, 0, 0, (8 * d).toInt()) }
+        val box = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding((24 * d).toInt(), (20 * d).toInt(), (24 * d).toInt(), (8 * d).toInt())
+            addView(txt); addView(bar)
+        }
+        val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+        val dlg = androidx.appcompat.app.AlertDialog.Builder(this)
+            .setView(box)
+            .setCancelable(false)
+            .setNegativeButton(android.R.string.cancel) { _, _ -> cancelled.set(true) }
+            .show()
+        val app = applicationContext
+        Thread {
+            var error: String? = null
+            var file: java.io.File? = null
+            try {
+                file = com.example.superplayer.data.AppUpdater.download(app, url, { f ->
+                    runOnUiThread {
+                        if (f >= 0f) { bar.isIndeterminate = false; bar.progress = (f * 1000).toInt(); txt.text = getString(R.string.update_downloading_pct, (f * 100).toInt()) }
+                    }
+                }, { cancelled.get() })
+            } catch (e: Exception) {
+                error = e.message ?: e.javaClass.simpleName
+            }
+            runOnUiThread {
+                try { dlg.dismiss() } catch (e: Exception) { }
+                if (cancelled.get()) return@runOnUiThread
+                val f = file
+                if (f == null) {
+                    Toast.makeText(this, getString(R.string.update_download_fail, error ?: ""), Toast.LENGTH_LONG).show()
+                } else try {
+                    com.example.superplayer.data.AppUpdater.install(app, f)
+                } catch (e: Exception) {
+                    Toast.makeText(this, getString(R.string.update_install_fail, e.message ?: ""), Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
     /** Dirección http(s) de un aviso: listas (.m3u/.json/.txt) → se cargan en el reproductor; vídeo directo → se reproduce; APK/descargas → fuera; el resto → navegador interno. */
     private fun openNoticeUrl(l: String) {
         val path = l.substringBefore('?').substringBefore('#').lowercase()
         when {
-            path.endsWith(".apk") || path.contains("/releases/") ->
+            path.endsWith(".apk") -> startInAppUpdate(l)
+            path.contains("/releases/") ->
                 try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(l))) } catch (e: Exception) { }
             path.endsWith(".m3u") || path.endsWith(".json") || path.endsWith(".txt") -> {
                 Toast.makeText(this, R.string.loading_list, Toast.LENGTH_SHORT).show()

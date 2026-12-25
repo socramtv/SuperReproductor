@@ -14,6 +14,8 @@
     <!-- Recordatorios de la guía EPG (ver reminder/ReminderManager.kt) -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Actualizar la app desde dentro (ver data/AppUpdater) -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!--
         leanback + touchscreen required="false": la app funciona igual sin
@@ -201,6 +203,8 @@
             android:theme="@style/Theme.SuperReproductor.Player" />
 
         <!-- Avisos de goles y eventos: la alarma que hace cada vuelta de comprobación (ver sports/GoalAlerts) -->
+        <receiver android:name=".data.InstallResultReceiver" android:exported="false" />
+
         <receiver
             android:name=".sports.GoalAlertReceiver"
             android:exported="false" />
