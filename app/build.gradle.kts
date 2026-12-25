@@ -111,6 +111,7 @@ android {
 }
 
 dependencies {
+    implementation("androidx.work:work-runtime-ktx:2.9.1") // comprobar avisos con la app cerrada
     implementation("com.google.zxing:core:3.5.3") // dibujar el QR de inicio de sesión de Telegram
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.appcompat:appcompat:1.7.0")

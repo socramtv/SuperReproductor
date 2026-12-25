@@ -102,6 +102,13 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        // Android 13+: permiso para los avisos del administrador (una sola vez, solo si hay archivo remoto configurado).
+        if (android.os.Build.VERSION.SDK_INT >= 33 && com.example.superplayer.data.AccessControl.isConfigured(this) &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED &&
+            !getSharedPreferences("notices", MODE_PRIVATE).getBoolean("asked", false)) {
+            getSharedPreferences("notices", MODE_PRIVATE).edit().putBoolean("asked", true).apply()
+            try { requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 4712) } catch (e: Exception) { }
+        }
         setSupportActionBar(binding.toolbar)
         // Sin esto, AppCompat rellena el título vacío del Toolbar con la
         // etiqueta de la app (android:label, "Socram TV+ 🇳🇬 🇪🇸") por su

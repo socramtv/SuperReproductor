@@ -1224,4 +1224,14 @@
     <string name="clear_data_measuring">Calculando…</string>
     <string name="clear_data_working">Borrando…</string>
     <string name="clear_data_done">Listo: %1$s liberados</string>
+    <string name="notice_channel">Avisos</string>
+    <string name="notice_send">Enviar aviso a todos</string>
+    <string name="notice_send_ok">Enviar</string>
+    <string name="notice_title_hint">Título (p. ej. Nueva lista)</string>
+    <string name="notice_text_hint">Mensaje</string>
+    <string name="notice_days_hint">Días que vale el aviso</string>
+    <string name="notice_sending">Enviando aviso…</string>
+    <string name="notice_sent">Aviso publicado. Les llegará al abrir la app o en unos 30 minutos.</string>
+    <string name="notice_err">No se pudo enviar el aviso: %1$s</string>
+    <string name="notice_no_token">Falta el token de GitHub: ponlo en Registro de accesos.</string>
 </resources>

@@ -343,7 +343,15 @@ object AccessControl {
         if (cfg.enabled && cfg.creds.isEmpty()) return false
         val p = prefs(c)
         p.edit().putString(K_JSON, text).putLong(K_OK_AT, System.currentTimeMillis()).apply()
+        try { Notices.process(c, text) } catch (e: Exception) { }
         return true
+    }
+
+    /** Baja el archivo ahora mismo (para el trabajo en segundo plano de los avisos). Bloquea: hilo de fondo. */
+    fun refreshSync(c: Context): Boolean {
+        val app = c.applicationContext
+        if (!isConfigured(app)) return false
+        return try { fetchAndStore(app, url(app)) } catch (e: Exception) { false }
     }
 
     /** Texto del archivo de acceso que está guardado en este dispositivo (null si nunca se bajó). */
@@ -614,6 +622,7 @@ object AccessControl {
                 Toast.makeText(a, R.string.access_removed, Toast.LENGTH_SHORT).show()
             }
         }
+        items.add(a.getString(R.string.notice_send)); acts.add { sendNoticeDialog(a) }
         items.add(a.getString(R.string.access_add_code)); acts.add { addCodeDialog(a) }
         items.add(a.getString(R.string.access_make_file)); acts.add { makeFileDialog(a) }
         status.append('\n').append(a.getString(R.string.access_names_help, ALL_SECTIONS.joinToString(", ")))
@@ -637,6 +646,69 @@ object AccessControl {
             .setItems(items.toTypedArray()) { _, i -> acts[i]() }
             .setNegativeButton(R.string.channel_check_close, null)
             .show()
+    }
+
+    /** Escribe un aviso y lo publica en el archivo remoto: a todos les llega como notificación. */
+    private fun sendNoticeDialog(a: Activity) {
+        val title = EditText(a).apply { hint = a.getString(R.string.notice_title_hint) }
+        val text = EditText(a).apply {
+            hint = a.getString(R.string.notice_text_hint)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            minLines = 3
+        }
+        val days = EditText(a).apply {
+            hint = a.getString(R.string.notice_days_hint)
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText("7")
+        }
+        val box = android.widget.LinearLayout(a).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(dp(a, 20), dp(a, 8), dp(a, 20), 0)
+            addView(title); addView(text); addView(days)
+        }
+        AlertDialog.Builder(a)
+            .setTitle(R.string.notice_send)
+            .setView(box)
+            .setPositiveButton(R.string.notice_send_ok) { _, _ ->
+                val t = title.text.toString().trim()
+                val m = text.text.toString().trim()
+                if (t.isEmpty() && m.isEmpty()) return@setPositiveButton
+                sendNotice(a, t, m, (days.text.toString().toIntOrNull() ?: 7).coerceIn(1, 365))
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun sendNotice(a: Activity, title: String, text: String, days: Int) {
+        val app = a.applicationContext
+        if (AccessAdmin.token(app).isEmpty()) {
+            Toast.makeText(a, R.string.notice_no_token, Toast.LENGTH_LONG).show()
+            return
+        }
+        Toast.makeText(a, R.string.notice_sending, Toast.LENGTH_SHORT).show()
+        Thread({
+            val msg = try {
+                val l = AccessAdmin.fetch(app)
+                val root = JSONObject(l.text)
+                val old = root.optJSONArray("notices") ?: JSONArray()
+                val keep = JSONArray()
+                for (i in maxOf(0, old.length() - 19) until old.length()) keep.put(old.get(i)) // solo los últimos 19 + el nuevo
+                val now = System.currentTimeMillis()
+                val until = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(now + days * 86_400_000L))
+                keep.put(JSONObject().put("id", "n$now").put("title", title).put("text", text).put("until", until))
+                root.put("notices", keep)
+                val out = root.toString(2)
+                AccessAdmin.publish(app, out, l.sha, "Aviso: " + title.ifBlank { text }.take(40))
+                storeLocal(app, out)
+                try { Notices.process(app, out) } catch (e: Exception) { }
+                app.getString(R.string.notice_sent)
+            } catch (e: AccessAdmin.Failure) {
+                app.getString(R.string.notice_err, e.message ?: "")
+            } catch (e: Exception) {
+                app.getString(R.string.notice_err, e.message ?: e.javaClass.simpleName)
+            }
+            main.post { Toast.makeText(app, msg, Toast.LENGTH_LONG).show() }
+        }, "notice-send").start()
     }
 
     private fun askUrl(a: Activity) {
