@@ -16,8 +16,10 @@ android {
         applicationId = "com.example.superplayer"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        // Número de build = número de ejecución del workflow de GitHub (GITHUB_RUN_NUMBER, que GitHub Actions ya define solo); en local, 1.
+        val buildNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toIntOrNull() ?: 1
+        versionCode = buildNumber
+        versionName = buildNumber.toString()
 
         // Credenciales de Telegram (api_id / api_hash de my.telegram.org) inyectadas al compilar
         // desde los "secrets" de GitHub (TG_API_ID, TG_API_HASH), para no escribirlas en el

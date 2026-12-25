@@ -1234,4 +1234,7 @@
     <string name="notice_sent">Aviso publicado. Les llegará al abrir la app o en unos 30 minutos.</string>
     <string name="notice_err">No se pudo enviar el aviso: %1$s</string>
     <string name="notice_no_token">Falta el token de GitHub: ponlo en Registro de accesos.</string>
+    <string name="action_about">Acerca de / versión</string>
+    <string name="about_version">Socram TV+ v.%1$s</string>
+    <string name="about_package">Paquete: %1$s\nInstalada: %2$s</string>
 </resources>

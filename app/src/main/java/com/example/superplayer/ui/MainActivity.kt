@@ -1528,6 +1528,16 @@ class MainActivity : AppCompatActivity() {
                 showPremiumInfo()
                 true
             }
+            R.id.action_about -> {
+                val pi = packageManager.getPackageInfo(packageName, 0)
+                val inst = java.text.DateFormat.getDateTimeInstance().format(java.util.Date(pi.lastUpdateTime))
+                androidx.appcompat.app.AlertDialog.Builder(this)
+                    .setTitle(getString(R.string.about_version, pi.versionName ?: "?"))
+                    .setMessage(getString(R.string.about_package, packageName, inst))
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show()
+                true
+            }
             R.id.action_access_log -> {
                 com.example.superplayer.data.AccessControl.requireMaster(this) { startActivity(Intent(this, AccessLogActivity::class.java)) }
                 true
