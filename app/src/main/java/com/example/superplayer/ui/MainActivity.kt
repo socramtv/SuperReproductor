@@ -1544,6 +1544,10 @@ class MainActivity : AppCompatActivity() {
                 if (link.isNotBlank()) openNoticeLink(link)
             }
         }
+        if (items.isNotEmpty()) b.setNeutralButton(R.string.news_clear) { _, _ ->
+            com.example.superplayer.data.Notices.clearHistory(this)
+            Toast.makeText(this, R.string.news_cleared, Toast.LENGTH_SHORT).show()
+        }
         b.setNegativeButton(android.R.string.ok, null).show()
     }
 

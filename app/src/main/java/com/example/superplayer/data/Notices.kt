@@ -54,6 +54,14 @@ object Notices {
         } catch (e: Exception) { emptyList() }
     }
 
+    /** Vacía «Novedades» y quita de la barra del sistema los avisos que sigan ahí. Los ya vistos no vuelven a salir. */
+    fun clearHistory(c: Context) {
+        val app = c.applicationContext
+        val nm = NotificationManagerCompat.from(app)
+        for (e in history(app)) try { nm.cancel(("notice" + e.id).hashCode()) } catch (ex: Exception) { }
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(K_HISTORY).apply()
+    }
+
     private fun addHistory(c: Context, e: Entry) {
         val p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val list = history(c).filter { it.id != e.id }.toMutableList()

@@ -1259,4 +1259,6 @@
     <string name="update_download_fail">No se pudo descargar la actualización: %1$s</string>
     <string name="update_install_fail">No se pudo instalar la actualización: %1$s</string>
     <string name="update_allow_install">Permite instalar apps a Socram TV+ en la pantalla que se ha abierto y vuelve a pulsar Actualizar.</string>
+    <string name="news_clear">Vaciar</string>
+    <string name="news_cleared">Novedades vaciadas.</string>
 </resources>
