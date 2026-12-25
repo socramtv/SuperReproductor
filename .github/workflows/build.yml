@@ -4,7 +4,7 @@ on:
     branches: [ "main" ]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -45,3 +45,11 @@ jobs:
           name: super-reproductor-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+      # APK suelto en GitHub «Releases»: enlace directo de descarga y base del aviso de actualización de la app.
+      - name: Publish release
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/*.apk SocramTV.apk
+          gh release create "v${{ github.run_number }}" SocramTV.apk --title "Socram TV+ v.${{ github.run_number }}" --notes "Build ${{ github.run_number }}" --target "${{ github.sha }}"
