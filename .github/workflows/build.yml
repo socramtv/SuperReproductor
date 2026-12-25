@@ -51,9 +51,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Hay varios APK (con y sin TDLib): se publica el de TDLib si existe, si no el primero.
-          apk=$(ls app/build/outputs/apk/debug/*.apk | grep -i withtdlib | head -n 1)
-          [ -z "$apk" ] && apk=$(ls app/build/outputs/apk/debug/*.apk | head -n 1)
-          echo "Publicando: $apk"
-          cp "$apk" SocramTV.apk
-          gh release create "v${{ github.run_number }}" SocramTV.apk --title "Socram TV+ v.${{ github.run_number }}" --notes "Build ${{ github.run_number }}" --target "${{ github.sha }}"
+          # Móvil = arm64-v8a (64 bits); TV = armeabi-v7a (32 bits: funciona en cualquier TV, también en las de 64 bits).
+          d=app/build/outputs/apk/debug
+          mov=$(ls $d/*arm64-v8a*.apk 2>/dev/null | head -n 1)
+          tv=$(ls $d/*armeabi-v7a*.apk 2>/dev/null | head -n 1)
+          [ -z "$mov" ] && mov=$(ls $d/*.apk | head -n 1)
+          [ -z "$tv" ] && tv=$(ls $d/*.apk | head -n 1)
+          echo "Móvil: $mov"
+          echo "TV: $tv"
+          cp "$mov" SocramTV-movil.apk
+          cp "$tv" SocramTV-tv.apk
+          gh release create "v${{ github.run_number }}" SocramTV-movil.apk SocramTV-tv.apk --title "Socram TV+ v.${{ github.run_number }}" --notes "Build ${{ github.run_number }}: SocramTV-movil.apk (móvil) y SocramTV-tv.apk (TV)" --target "${{ github.sha }}"
