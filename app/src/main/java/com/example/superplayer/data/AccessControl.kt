@@ -623,6 +623,7 @@ object AccessControl {
             }
         }
         items.add(a.getString(R.string.notice_send)); acts.add { sendNoticeDialog(a) }
+        items.add(a.getString(R.string.update_send)); acts.add { sendUpdateDialog(a) }
         items.add(a.getString(R.string.access_add_code)); acts.add { addCodeDialog(a) }
         items.add(a.getString(R.string.access_make_file)); acts.add { makeFileDialog(a) }
         status.append('\n').append(a.getString(R.string.access_names_help, ALL_SECTIONS.joinToString(", ")))
@@ -656,6 +657,7 @@ object AccessControl {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             minLines = 3
         }
+        val link = EditText(a).apply { hint = a.getString(R.string.notice_link_hint); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI }
         val days = EditText(a).apply {
             hint = a.getString(R.string.notice_days_hint)
             inputType = InputType.TYPE_CLASS_NUMBER
@@ -664,7 +666,7 @@ object AccessControl {
         val box = android.widget.LinearLayout(a).apply {
             orientation = android.widget.LinearLayout.VERTICAL
             setPadding(dp(a, 20), dp(a, 8), dp(a, 20), 0)
-            addView(title); addView(text); addView(days)
+            addView(title); addView(text); addView(link); addView(days)
         }
         AlertDialog.Builder(a)
             .setTitle(R.string.notice_send)
@@ -673,13 +675,13 @@ object AccessControl {
                 val t = title.text.toString().trim()
                 val m = text.text.toString().trim()
                 if (t.isEmpty() && m.isEmpty()) return@setPositiveButton
-                sendNotice(a, t, m, (days.text.toString().toIntOrNull() ?: 7).coerceIn(1, 365))
+                sendNotice(a, t, m, link.text.toString().trim(), (days.text.toString().toIntOrNull() ?: 7).coerceIn(1, 365))
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
     }
 
-    private fun sendNotice(a: Activity, title: String, text: String, days: Int) {
+    private fun sendNotice(a: Activity, title: String, text: String, link: String, days: Int) {
         val app = a.applicationContext
         if (AccessAdmin.token(app).isEmpty()) {
             Toast.makeText(a, R.string.notice_no_token, Toast.LENGTH_LONG).show()
@@ -695,7 +697,9 @@ object AccessControl {
                 for (i in maxOf(0, old.length() - 19) until old.length()) keep.put(old.get(i)) // solo los últimos 19 + el nuevo
                 val now = System.currentTimeMillis()
                 val until = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(now + days * 86_400_000L))
-                keep.put(JSONObject().put("id", "n$now").put("title", title).put("text", text).put("until", until))
+                val n = JSONObject().put("id", "n$now").put("title", title).put("text", text).put("until", until)
+                if (link.isNotEmpty()) n.put("link", link)
+                keep.put(n)
                 root.put("notices", keep)
                 val out = root.toString(2)
                 AccessAdmin.publish(app, out, l.sha, "Aviso: " + title.ifBlank { text }.take(40))
@@ -704,6 +708,58 @@ object AccessControl {
                 app.getString(R.string.notice_sent)
             } catch (e: AccessAdmin.Failure) {
                 app.getString(R.string.notice_err, e.message ?: "")
+            } catch (e: Exception) {
+                app.getString(R.string.notice_err, e.message ?: e.javaClass.simpleName)
+            }
+            main.post { Toast.makeText(app, msg, Toast.LENGTH_LONG).show() }
+        }, "notice-send").start()
+    }
+
+    /** Publica «hay versión nueva»: las apps con un build menor reciben una notificación con el enlace de descarga. */
+    private fun sendUpdateDialog(a: Activity) {
+        val build = EditText(a).apply {
+            hint = a.getString(R.string.update_build_hint)
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText((com.example.superplayer.BuildConfig.VERSION_CODE + 1).toString())
+        }
+        val url = EditText(a).apply { hint = a.getString(R.string.update_url_hint); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI }
+        val txt = EditText(a).apply { hint = a.getString(R.string.update_text_hint) }
+        val box = android.widget.LinearLayout(a).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(dp(a, 20), dp(a, 8), dp(a, 20), 0)
+            addView(build); addView(url); addView(txt)
+        }
+        AlertDialog.Builder(a)
+            .setTitle(R.string.update_send)
+            .setView(box)
+            .setPositiveButton(R.string.notice_send_ok) { _, _ ->
+                val b = build.text.toString().toIntOrNull() ?: return@setPositiveButton
+                publishRemote(a, a.getString(R.string.update_sending)) { root ->
+                    root.put("update", JSONObject().put("build", b).put("url", url.text.toString().trim()).put("text", txt.text.toString().trim()))
+                    "Versión $b"
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /** Baja el archivo remoto, deja que [edit] lo cambie (devuelve el texto del commit) y lo vuelve a publicar. */
+    private fun publishRemote(a: Activity, working: String, edit: (JSONObject) -> String) {
+        val app = a.applicationContext
+        if (AccessAdmin.token(app).isEmpty()) {
+            Toast.makeText(a, R.string.notice_no_token, Toast.LENGTH_LONG).show()
+            return
+        }
+        Toast.makeText(a, working, Toast.LENGTH_SHORT).show()
+        Thread({
+            val msg = try {
+                val l = AccessAdmin.fetch(app)
+                val root = JSONObject(l.text)
+                val commit = edit(root)
+                val out = root.toString(2)
+                AccessAdmin.publish(app, out, l.sha, commit)
+                storeLocal(app, out)
+                app.getString(R.string.notice_sent)
             } catch (e: Exception) {
                 app.getString(R.string.notice_err, e.message ?: e.javaClass.simpleName)
             }

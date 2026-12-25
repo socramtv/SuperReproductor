@@ -1237,4 +1237,16 @@
     <string name="action_about">Versión</string>
     <string name="about_version">Socram TV+ v.%1$s</string>
     <string name="about_date">Instalada: %1$s</string>
+    <string name="notice_link_hint">Enlace (opcional): lista:2 · canal:La 1 · https://…</string>
+    <string name="update_send">Avisar de versión nueva</string>
+    <string name="update_build_hint">Número de build nuevo</string>
+    <string name="update_url_hint">Enlace de descarga</string>
+    <string name="update_text_hint">Qué hay de nuevo (opcional)</string>
+    <string name="update_sending">Publicando versión…</string>
+    <string name="update_title">Nueva versión disponible: v.%1$s</string>
+    <string name="update_text">Toca para descargarla.</string>
+    <string name="news_menu">Novedades</string>
+    <string name="news_empty">Todavía no has recibido avisos.</string>
+    <string name="news_open">Abrir</string>
+    <string name="link_not_found">No se encontró ese canal.</string>
 </resources>

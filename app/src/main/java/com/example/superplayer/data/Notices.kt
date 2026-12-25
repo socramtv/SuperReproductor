@@ -19,6 +19,7 @@ import androidx.work.WorkerParameters
 import androidx.work.WorkManager
 import com.example.superplayer.R
 import com.example.superplayer.ui.MainActivity
+import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -35,6 +36,32 @@ object Notices {
     private const val PREFS = "notices"
     private const val K_SEEN = "seen"
     private const val CHANNEL = "avisos"
+    private const val K_HISTORY = "history"
+    const val EXTRA_LINK = "notice_link"
+    private const val HISTORY_MAX = 50
+
+    class Entry(val id: String, val title: String, val text: String, val link: String, val time: Long)
+
+    /** Avisos recibidos en este dispositivo, del más nuevo al más viejo (para la pantalla «Novedades»). */
+    fun history(c: Context): List<Entry> {
+        val raw = c.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(K_HISTORY, null) ?: return emptyList()
+        return try {
+            val a = JSONArray(raw)
+            (0 until a.length()).mapNotNull { i ->
+                val o = a.optJSONObject(i) ?: return@mapNotNull null
+                Entry(o.optString("id"), o.optString("title"), o.optString("text"), o.optString("link"), o.optLong("time"))
+            }
+        } catch (e: Exception) { emptyList() }
+    }
+
+    private fun addHistory(c: Context, e: Entry) {
+        val p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val list = history(c).filter { it.id != e.id }.toMutableList()
+        list.add(0, e)
+        val a = JSONArray()
+        for (x in list.take(HISTORY_MAX)) a.put(JSONObject().put("id", x.id).put("title", x.title).put("text", x.text).put("link", x.link).put("time", x.time))
+        p.edit().putString(K_HISTORY, a.toString()).apply()
+    }
 
     private fun day(text: String, endOfDay: Boolean): Long? {
         if (text.isBlank()) return null
@@ -52,7 +79,9 @@ object Notices {
     /** Enseña los avisos nuevos del archivo [text] (los ya vistos o caducados no). Se puede llamar desde cualquier hilo. */
     fun process(c: Context, text: String) {
         val app = c.applicationContext
-        val arr = try { JSONObject(text).optJSONArray("notices") } catch (e: Exception) { null } ?: return
+        val root = try { JSONObject(text) } catch (e: Exception) { return }
+        checkUpdate(app, root)
+        val arr = root.optJSONArray("notices") ?: return
         val p = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val seen = HashSet(p.getStringSet(K_SEEN, emptySet()) ?: emptySet())
         val now = System.currentTimeMillis()
@@ -68,7 +97,10 @@ object Notices {
             if (from != null && now < from) continue
             if (shown >= 3) { seen.add(id); changed = true; continue } // no se llena la barra: solo los 3 más nuevos
             if (!canNotify(app)) break // sin permiso no se marcan como vistos: saldrán cuando se conceda
-            show(app, o.optString("title").ifBlank { app.getString(R.string.app_name) }, o.optString("text"), id)
+            val title = o.optString("title").ifBlank { app.getString(R.string.app_name) }
+            val link = o.optString("link").trim()
+            show(app, title, o.optString("text"), id, link)
+            addHistory(app, Entry(id, title, o.optString("text"), link, now))
             seen.add(id); changed = true; shown++
         }
         if (changed) {
@@ -79,14 +111,35 @@ object Notices {
         }
     }
 
-    private fun show(c: Context, title: String, text: String, id: String) {
+    /**
+     * Aviso de versión nueva: el archivo remoto lleva "update": {"build": 380, "url": "https://…", "text": "…"}.
+     * Si "build" es mayor que el de esta app, sale una notificación (una vez por build) con enlace a la descarga.
+     */
+    private fun checkUpdate(app: Context, root: JSONObject) {
+        val u = root.optJSONObject("update") ?: return
+        val build = u.optInt("build", 0)
+        if (build <= com.example.superplayer.BuildConfig.VERSION_CODE) return
+        val p = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (p.getInt("update_seen", 0) >= build) return
+        if (!canNotify(app)) return
+        val title = app.getString(R.string.update_title, build.toString())
+        val txt = u.optString("text").ifBlank { app.getString(R.string.update_text) }
+        val link = u.optString("url").trim()
+        show(app, title, txt, "update$build", link)
+        addHistory(app, Entry("update$build", title, txt, link, System.currentTimeMillis()))
+        p.edit().putInt("update_seen", build).apply()
+    }
+
+    private fun show(c: Context, title: String, text: String, id: String, link: String) {
         val nm = c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= 26) {
             nm.createNotificationChannel(NotificationChannel(CHANNEL, c.getString(R.string.notice_channel), NotificationManager.IMPORTANCE_HIGH))
         }
         val open = PendingIntent.getActivity(
             c, id.hashCode(),
-            Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP).apply {
+                if (link.isNotBlank()) putExtra(EXTRA_LINK, link)
+            },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val n = NotificationCompat.Builder(c, CHANNEL)

@@ -148,6 +148,7 @@ class MainActivity : AppCompatActivity() {
         loadInitialPlaylist()
         handleAssistantIntent(intent)
         handleMatchIntent(intent)
+        handleNoticeIntent(intent)
         updateSlotButtonLabels()
         autoRefreshLists()
     }
@@ -1408,6 +1409,60 @@ class MainActivity : AppCompatActivity() {
         setIntent(intent)
         handleAssistantIntent(intent)
         handleMatchIntent(intent)
+        handleNoticeIntent(intent)
+    }
+
+    /** Toque en un aviso del administrador que lleva enlace (ver data/Notices). */
+    private fun handleNoticeIntent(maybeIntent: Intent?) {
+        val intent = maybeIntent ?: return
+        val link = intent.getStringExtra(com.example.superplayer.data.Notices.EXTRA_LINK) ?: return
+        intent.removeExtra(com.example.superplayer.data.Notices.EXTRA_LINK)
+        binding.root.post { openNoticeLink(link) }
+    }
+
+    /** «lista:2» abre esa lista; «canal:Nombre» reproduce el primer canal con ese nombre; una dirección http(s) se abre fuera (descargas, webs). */
+    private fun openNoticeLink(link: String) {
+        val l = link.trim()
+        when {
+            l.startsWith("lista:", true) -> {
+                val n = l.substringAfter(':').trim().toIntOrNull()
+                val b = when (n) { 1 -> binding.listButton1; 2 -> binding.listButton2; 3 -> binding.listButton3; 4 -> binding.listButton4; 5 -> binding.listButton5; else -> null }
+                b?.performClick()
+            }
+            l.startsWith("canal:", true) -> {
+                val name = l.substringAfter(':').trim()
+                whenSearchIndexReady {
+                    val pool = (searchIndex?.map { it.stream } ?: playlist.categories.flatMap { it.streams }).distinctBy { it.id }
+                    val found = pool.filter { it.name.contains(name, ignoreCase = true) }
+                    if (found.isEmpty()) {
+                        Toast.makeText(this, R.string.link_not_found, Toast.LENGTH_LONG).show()
+                    } else {
+                        PlayerActivity.pendingStream = found[0]
+                        PlayerActivity.pendingChannelList = found
+                        startActivity(Intent(this, PlayerActivity::class.java))
+                    }
+                }
+            }
+            l.startsWith("http://", true) || l.startsWith("https://", true) ->
+                try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(l))) } catch (e: Exception) { }
+        }
+    }
+
+    /** Menú → «Novedades»: avisos recibidos, del más nuevo al más viejo; tocar uno con enlace lo abre. */
+    private fun showNews() {
+        val items = com.example.superplayer.data.Notices.history(this)
+        val b = androidx.appcompat.app.AlertDialog.Builder(this).setTitle(R.string.news_menu)
+        if (items.isEmpty()) {
+            b.setMessage(R.string.news_empty)
+        } else {
+            val df = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
+            val labels = items.map { "${it.title}\n${it.text}\n${df.format(java.util.Date(it.time))}" + if (it.link.isNotBlank()) "  ›" else "" }
+            b.setItems(labels.toTypedArray()) { _, i ->
+                val link = items[i].link
+                if (link.isNotBlank()) openNoticeLink(link)
+            }
+        }
+        b.setNegativeButton(android.R.string.ok, null).show()
     }
 
     /** Toque en un aviso de gol/partido (ver sports/GoalAlerts): busca en la guía qué canal lo emite ahora. */
@@ -1526,6 +1581,10 @@ class MainActivity : AppCompatActivity() {
             }
             R.id.action_premium -> {
                 showPremiumInfo()
+                true
+            }
+            R.id.action_news -> {
+                showNews()
                 true
             }
             R.id.action_about -> {
