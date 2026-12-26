@@ -1262,4 +1262,5 @@
     <string name="news_clear">Vaciar</string>
     <string name="news_cleared">Novedades vaciadas.</string>
     <string name="yt_open_browser">No se puede reproducir aquí: se abre en el navegador.</string>
+    <string name="yt_finding_live">Buscando el directo del canal…</string>
 </resources>

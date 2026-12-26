@@ -36,11 +36,31 @@ class YoutubeActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         url = intent.getStringExtra(EXTRA_URL).orEmpty()
         val id = videoId(url)
-        if (id == null) { openInBrowser(); return }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val root = FrameLayout(this).apply { setBackgroundColor(0xFF000000.toInt()) }
         setContentView(root)
         hideSystemBars()
+        this.root = root
+        if (id != null) { startPlayer(id); return }
+        if (isLivePage(url)) {
+            // Canal/«@usuario»/live: no lleva ID de vídeo; se pregunta a YouTube cuál es el directo de ahora.
+            Toast.makeText(this, R.string.yt_finding_live, Toast.LENGTH_SHORT).show()
+            Thread {
+                val live = try { resolveLive(url) } catch (e: Exception) { null }
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (live != null) startPlayer(live) else openInBrowser()
+                }
+            }.start()
+            return
+        }
+        openInBrowser()
+    }
+
+    private var root: FrameLayout? = null
+
+    private fun startPlayer(id: String) {
+        val root = root ?: return
         val view = try { YouTubePlayerView(this) } catch (e: Throwable) { openInBrowser(); return }
         ytv = view
         root.addView(view, FrameLayout.LayoutParams(-1, -1))
@@ -126,6 +146,41 @@ class YoutubeActivity : AppCompatActivity() {
                 else -> u.getQueryParameter("v")
             }
             return cand?.takeIf { ID_RE.matches(it) }
+        }
+
+        /** ¿Es una página «…/live» de un canal (sin ID de vídeo)? */
+        fun isLivePage(url: String): Boolean {
+            if (!isYoutubeUrl(url)) return false
+            return Uri.parse(url.trim()).pathSegments.lastOrNull().equals("live", true) && videoId(url) == null
+        }
+
+        /** Pide la página del directo y saca el ID del vídeo en emisión (null si el canal no está en directo). Bloquea: hilo de fondo. */
+        fun resolveLive(url: String): String? {
+            var u = url.trim().replace("m.youtube.com", "www.youtube.com")
+            val conn = java.net.URL(u).openConnection() as java.net.HttpURLConnection
+            try {
+                conn.connectTimeout = 10_000
+                conn.readTimeout = 12_000
+                conn.instanceFollowRedirects = true
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36")
+                conn.setRequestProperty("Accept-Language", "es-ES,es;q=0.9")
+                conn.setRequestProperty("Cookie", "CONSENT=YES+1; SOCS=CAI")
+                if (conn.responseCode !in 200..299) return null
+                // Solo hace falta el principio de la página (el <link rel="canonical"> va en la cabecera).
+                val buf = ByteArray(400_000)
+                var n = 0
+                conn.inputStream.use { i -> while (n < buf.size) { val r = i.read(buf, n, buf.size - n); if (r < 0) break; n += r } }
+                val html = String(buf, 0, n, Charsets.UTF_8)
+                val canon = Regex("<link[^>]+rel=\"canonical\"[^>]+href=\"([^\"]+)\"").find(html)?.groupValues?.get(1)
+                canon?.let { videoId(it) }?.let { return it }
+                // Respaldo: «isLiveNow» + ID del vídeo en los datos de la página.
+                if (html.contains("\"isLiveNow\":true")) {
+                    Regex("\"videoId\":\"([A-Za-z0-9_-]{11})\"").find(html)?.groupValues?.get(1)?.let { return it }
+                }
+                return null
+            } finally {
+                conn.disconnect()
+            }
         }
 
         fun start(c: Context, url: String) {
