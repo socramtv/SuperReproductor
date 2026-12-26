@@ -1499,6 +1499,7 @@ class MainActivity : AppCompatActivity() {
     private fun openNoticeUrl(l: String) {
         val path = l.substringBefore('?').substringBefore('#').lowercase()
         when {
+            YoutubeActivity.isYoutubeUrl(l) -> YoutubeActivity.start(this, l)
             path.endsWith(".apk") -> startInAppUpdate(l)
             path.contains("/releases/") ->
                 try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(l))) } catch (e: Exception) { }

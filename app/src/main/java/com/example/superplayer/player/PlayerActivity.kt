@@ -1,5 +1,6 @@
 package com.example.superplayer.player
 
+import com.example.superplayer.ui.YoutubeActivity
 import android.Manifest
 import android.app.PictureInPictureParams
 import android.content.ActivityNotFoundException
@@ -1310,11 +1311,11 @@ class PlayerActivity : AppCompatActivity() {
             finish()
             return
         }
-        if (stream.type.equals("YOUTUBE", ignoreCase = true)) {
-            // Un enlace de YouTube no es un stream que ExoPlayer pueda
-            // reproducir directamente; lo abrimos en la app de YouTube (o en
-            // el navegador si no está instalada) y cerramos esta pantalla.
-            openExternally(stream)
+        if (stream.type.equals("YOUTUBE", ignoreCase = true) || YoutubeActivity.isYoutubeUrl(stream.url)) {
+            // Un enlace de YouTube no es un stream que ExoPlayer pueda reproducir directamente:
+            // se reproduce en la pantalla de YouTube de la app (ver YoutubeActivity) y se cierra esta.
+            YoutubeActivity.start(this, stream.url)
+            finish()
             return
         }
         title = stream.name
@@ -2065,6 +2066,12 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun onStreamResolved(stream0: Stream) {
+        if (YoutubeActivity.isYoutubeUrl(stream0.url)) {
+            // Canal de YouTube al cambiar de canal dentro del reproductor: se abre su pantalla encima (Atrás vuelve aquí).
+            try { controller?.pause() } catch (e: Exception) { }
+            YoutubeActivity.start(this, stream0.url)
+            return
+        }
         val stream = applyTsMemory(stream0)
         val minutes = AppPrefs.getTimeShiftMinutes(this)
         timeShiftActive = false
