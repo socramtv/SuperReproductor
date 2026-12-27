@@ -72,10 +72,11 @@ object PlaylistRepository {
     /** [depth]: cuántas listas «anfitrión» (enlaces a otras listas dentro de una .w3u) se han abierto ya para llegar aquí. */
     private fun parseDepth(text: String, depth: Int): PlaylistData {
         val trimmed = text.removePrefix("\uFEFF").trim()
+        // Enlaces cifrados socramtv://: se descifran aquí, antes de analizar (ver SocramCrypto).
         return if (trimmed.startsWith("#EXTM3U", ignoreCase = true)) {
-            parseM3u(trimmed)
+            parseM3u(SocramCrypto.reveal(trimmed, json = false))
         } else {
-            parseJson(trimmed, depth)
+            parseJson(SocramCrypto.reveal(trimmed, json = true), depth)
         }
     }
 

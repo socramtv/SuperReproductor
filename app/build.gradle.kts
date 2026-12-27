@@ -29,6 +29,10 @@ android {
         buildConfigField("int", "TG_API_ID", tgApiId.toString())
         buildConfigField("String", "TG_API_HASH", "\"" + tgApiHash + "\"")
 
+        // Clave de las listas cifradas (socramtv://), desde el secreto SOCRAM_KEY de GitHub.
+        val socramKey = (System.getenv("SOCRAM_KEY") ?: "").trim().replace("\"", "")
+        buildConfigField("String", "SOCRAM_KEY", "\"" + socramKey + "\"")
+
     }
 
     // Firma FIJA para las APK de depuración (ver README, "Actualizar sin
