@@ -144,6 +144,9 @@ object TelegramAccountPrefs {
     private val DEFAULT_API_ID: Int get() = if (PLAIN_ID != 0 && PLAIN_HASH.isNotBlank()) PLAIN_ID else (ENC?.first ?: 0)
     private val DEFAULT_API_HASH: String get() = if (PLAIN_ID != 0 && PLAIN_HASH.isNotBlank()) PLAIN_HASH else (ENC?.second ?: "")
 
+    /** ¿Lleva la app sus propias credenciales (secretos del build)? Entonces nunca se piden ni se enseñan. */
+    fun hasBuiltInApi(): Boolean = DEFAULT_API_ID != 0 && DEFAULT_API_HASH.isNotBlank()
+
     fun apiId(context: Context): Int = DEFAULT_API_ID.takeIf { it != 0 && DEFAULT_API_HASH.isNotBlank() } ?: prefs(context).getInt("api_id", 0)
     fun apiHash(context: Context): String =
         if (DEFAULT_API_ID != 0 && DEFAULT_API_HASH.isNotBlank()) DEFAULT_API_HASH

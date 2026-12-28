@@ -699,6 +699,7 @@ class TelegramAccountActivity : AppCompatActivity() {
         val chat = currentChat
         val inChat = chat != null && !searching
         menu.findItem(R.id.action_tgacc_refresh)?.isVisible = !searching && state == TgAuthState.READY
+        menu.findItem(R.id.action_tgacc_account)?.isVisible = !TelegramAccountPrefs.hasBuiltInApi() || state == TgAuthState.READY
         menu.findItem(R.id.action_tgacc_home)?.isVisible = !searching
         menu.findItem(R.id.action_tgacc_searchview)?.let {
             it.isVisible = searching && !searchInLib
@@ -839,15 +840,25 @@ class TelegramAccountActivity : AppCompatActivity() {
                 return true
             }
             R.id.action_tgacc_account -> {
-                AlertDialog.Builder(this)
-                    .setTitle(R.string.tgacc_menu_account)
-                    .setItems(arrayOf(getString(R.string.tgacc_menu_api), getString(R.string.tgacc_menu_logout))) { _, i ->
-                        if (i == 0) showApiDialog() else AlertDialog.Builder(this)
+                // Credenciales API: solo si la app no las lleva ya incluidas. Cerrar sesión: solo con sesión iniciada.
+                // Cerrar sesión sale de ESA cuenta de Telegram; las credenciales API no se tocan (se vuelve a entrar con el teléfono).
+                val labels = ArrayList<String>()
+                val acts = ArrayList<() -> Unit>()
+                if (!TelegramAccountPrefs.hasBuiltInApi()) { labels.add(getString(R.string.tgacc_menu_api)); acts.add { showApiDialog() } }
+                if (state == TgAuthState.READY) {
+                    labels.add(getString(R.string.tgacc_menu_logout))
+                    acts.add {
+                        AlertDialog.Builder(this)
                             .setMessage(R.string.tgacc_logout_confirm)
                             .setPositiveButton(android.R.string.ok) { _, _ -> backend?.logOut() }
                             .setNegativeButton(android.R.string.cancel, null)
                             .show()
                     }
+                }
+                if (acts.size == 1) acts[0]()
+                else if (acts.size > 1) AlertDialog.Builder(this)
+                    .setTitle(R.string.tgacc_menu_account)
+                    .setItems(labels.toTypedArray()) { _, i -> acts[i]() }
                     .setNegativeButton(android.R.string.cancel, null)
                     .show()
                 return true
