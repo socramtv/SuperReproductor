@@ -142,7 +142,7 @@ object WgVpn {
     private val RED = 0xFFE53935.toInt()
 
     /** Pantalla de la VPN: un interruptor verde/rojo. [prepare]: lanza el permiso del sistema; [pick]: abre el selector de archivos. */
-    fun show(a: Activity, prepare: (Intent) -> Unit, pick: () -> Unit) {
+    fun show(a: Activity, prepare: (Intent) -> Unit, pick: () -> Unit, dns: () -> Unit) {
         val d = a.resources.displayMetrics.density
         val main = android.os.Handler(android.os.Looper.getMainLooper())
         var updating = false
@@ -202,16 +202,18 @@ object WgVpn {
 
         AlertDialog.Builder(a)
             .setView(box)
-            .setNeutralButton(R.string.wg_more) { _, _ -> showMore(a, prepare, pick) }
+            .setNeutralButton(R.string.wg_more) { _, _ -> showMore(a, prepare, pick, dns) }
             .setNegativeButton(R.string.channel_check_close, null)
             .show()
             .setOnDismissListener { main.removeCallbacksAndMessages(null) }
     }
 
     /** Segunda ventana: otras formas de conectar y ajustes. */
-    private fun showMore(a: Activity, prepare: (Intent) -> Unit, pick: () -> Unit) {
+    private fun showMore(a: Activity, prepare: (Intent) -> Unit, pick: () -> Unit, dns: () -> Unit) {
         val labels = ArrayList<String>()
         val acts = ArrayList<() -> Unit>()
+        // El DNS de los canales solo se usa con la VPN apagada (con la VPN encendida manda el DNS del túnel).
+        if (!isUp(a)) { labels.add(a.getString(R.string.action_dns)); acts.add { dns() } }
         labels.add(a.getString(R.string.wg_other_app)); acts.add { VpnHelper.open(a) }
         labels.add(a.getString(R.string.wg_import)); acts.add { pick() }
         labels.add(a.getString(R.string.wg_toggle_scope, a.getString(if (onlyApp(a)) R.string.wg_scope_app else R.string.wg_scope_all))); acts.add {

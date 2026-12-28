@@ -100,7 +100,7 @@ class MainActivity : AppCompatActivity() {
             if (uri != null) WgVpn.importUri(this, uri)
         }
 
-    private fun openVpn() = WgVpn.show(this, { wgPrepareLauncher.launch(it) }, { wgImportLauncher.launch(arrayOf("*/*")) })
+    private fun openVpn() = WgVpn.show(this, { wgPrepareLauncher.launch(it) }, { wgImportLauncher.launch(arrayOf("*/*")) }, { showDnsDialog() })
 
     private val importBackupLauncher =
         registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -1768,10 +1768,6 @@ class MainActivity : AppCompatActivity() {
             }
             R.id.action_loaded_lists -> {
                 showLoadedLists()
-                true
-            }
-            R.id.action_dns -> {
-                showDnsDialog()
                 true
             }
             R.id.action_backup_export -> {
