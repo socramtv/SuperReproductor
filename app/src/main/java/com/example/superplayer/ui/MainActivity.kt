@@ -1771,7 +1771,7 @@ class MainActivity : AppCompatActivity() {
                 true
             }
             R.id.action_backup_export -> {
-                com.example.superplayer.data.AccessControl.require(this, com.example.superplayer.data.AccessControl.S_SETTINGS) { chooseBackupSections(R.string.bk_title_export, BackupManager.Section.values().toSet(), R.string.action_backup_export) { sel -> pendingExportSections = sel; exportBackupLauncher.launch("socram-tv-copia.json") } }
+                com.example.superplayer.data.AccessControl.require(this, com.example.superplayer.data.AccessControl.S_SETTINGS) { chooseBackupSections(R.string.bk_title_export, BackupManager.Section.values().toSet(), R.string.action_backup_export) { sel -> pendingExportSections = sel; launchBackupExport() } }
                 true
             }
             R.id.action_backup_import -> {
@@ -1844,6 +1844,46 @@ class MainActivity : AppCompatActivity() {
             }
         }
         dialog.show()
+    }
+
+    /**
+     * Exportar: el sistema pregunta dónde guardar (CREATE_DOCUMENT). Algunos dispositivos (Fire TV) no tienen esa pantalla y la app se
+     * cerraba; en ese caso se guarda directamente en la carpeta Descargas (o, en Android antiguo, en la carpeta de la app) y se dice dónde.
+     */
+    private fun launchBackupExport() {
+        val name = "socram-tv-copia.json"
+        try {
+            exportBackupLauncher.launch(name)
+        } catch (e: android.content.ActivityNotFoundException) {
+            try {
+                val text = BackupManager.export(this, pendingExportSections)
+                val where: String
+                if (android.os.Build.VERSION.SDK_INT >= 29) {
+                    val values = android.content.ContentValues().apply {
+                        put(android.provider.MediaStore.Downloads.DISPLAY_NAME, name)
+                        put(android.provider.MediaStore.Downloads.MIME_TYPE, "application/json")
+                        put(android.provider.MediaStore.Downloads.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS)
+                    }
+                    val uri = contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                        ?: throw IllegalStateException("no se pudo crear el archivo")
+                    contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+                        ?: throw IllegalStateException("no se pudo abrir el archivo")
+                    where = getString(R.string.backup_saved_downloads, name)
+                } else {
+                    val dir = getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS) ?: filesDir
+                    val f = java.io.File(dir, name)
+                    f.writeText(text)
+                    where = getString(R.string.backup_saved_path, f.absolutePath)
+                }
+                androidx.appcompat.app.AlertDialog.Builder(this)
+                    .setTitle(R.string.backup_export_ok)
+                    .setMessage(where)
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show()
+            } catch (ex: Exception) {
+                Toast.makeText(this, getString(R.string.backup_export_error, ex.message ?: ""), Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     private fun exportBackupTo(uri: Uri, sections: Set<BackupManager.Section>) {
