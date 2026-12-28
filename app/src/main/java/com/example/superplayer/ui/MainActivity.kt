@@ -90,6 +90,18 @@ class MainActivity : AppCompatActivity() {
             if (uri != null) exportBackupTo(uri, pendingExportSections)
         }
     private var pendingExportSections: Set<BackupManager.Section> = BackupManager.Section.values().toSet()
+    // VPN integrada (ver WgVpn): permiso de VPN del sistema y selector del archivo .conf.
+    private val wgPrepareLauncher =
+        registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { result ->
+            if (result.resultCode == RESULT_OK) WgVpn.connect(this) { /* ya concedido */ }
+        }
+    private val wgImportLauncher =
+        registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+            if (uri != null) WgVpn.importUri(this, uri)
+        }
+
+    private fun openVpn() = WgVpn.show(this, { wgPrepareLauncher.launch(it) }, { wgImportLauncher.launch(arrayOf("*/*")) })
+
     private val importBackupLauncher =
         registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri: Uri? ->
             if (uri != null) importBackupFrom(uri)
@@ -223,8 +235,8 @@ class MainActivity : AppCompatActivity() {
 
     /** Portada de bienvenida (resumen de lo que hace la app con el logo en gota al fondo). */
     private fun setupHomeInfo() {
-        binding.homeVpnButton.setOnClickListener { VpnHelper.open(this) }
-        binding.categoryVpnButton.setOnClickListener { VpnHelper.open(this) }
+        binding.homeVpnButton.setOnClickListener { openVpn() }
+        binding.categoryVpnButton.setOnClickListener { openVpn() }
         binding.openAceServeButton.setOnClickListener { openAceServe() }
         setAceServeColor(false)
         // Tocar el logo de la cabecera vuelve a enseñar la portada.
