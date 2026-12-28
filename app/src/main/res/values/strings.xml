@@ -1277,7 +1277,7 @@
     <string name="wg_paste_hint">[Interface] … [Peer] …</string>
     <string name="wg_toggle_scope">Alcance: %1$s (tocar para cambiar)</string>
     <string name="wg_delete">Borrar configuración</string>
-    <string name="wg_other_app">Usar otra app de VPN…</string>
+    <string name="wg_other_app">Abrir otra app de VPN (WARP, Windscribe, Proton, WireGuard…)</string>
     <string name="wg_saved">Configuración guardada.</string>
     <string name="wg_deleted">Configuración borrada.</string>
     <string name="wg_empty">Está vacía.</string>

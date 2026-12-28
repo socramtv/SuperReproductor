@@ -139,9 +139,24 @@ object WgVpn {
         }
         if (has) { labels.add(a.getString(R.string.wg_delete)); acts.add { if (isUp(a)) disconnect(a); file(a).delete(); Toast.makeText(a, R.string.wg_deleted, Toast.LENGTH_SHORT).show() } }
         labels.add(a.getString(R.string.wg_other_app)); acts.add { VpnHelper.open(a) }
+        // Con setMessage() Android no enseña la lista de opciones: el estado va en un título propio.
+        val d = a.resources.displayMetrics.density
+        val header = android.widget.LinearLayout(a).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding((24 * d).toInt(), (20 * d).toInt(), (24 * d).toInt(), (8 * d).toInt())
+            addView(android.widget.TextView(a).apply {
+                setText(R.string.wg_title)
+                textSize = 20f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+            })
+            addView(android.widget.TextView(a).apply {
+                text = a.getString(R.string.wg_status, status, scope)
+                textSize = 14f
+                setPadding(0, (8 * d).toInt(), 0, 0)
+            })
+        }
         AlertDialog.Builder(a)
-            .setTitle(R.string.wg_title)
-            .setMessage(a.getString(R.string.wg_status, status, scope))
+            .setCustomTitle(header)
             .setItems(labels.toTypedArray()) { _, i -> acts[i]() }
             .setNegativeButton(R.string.channel_check_close, null)
             .show()
