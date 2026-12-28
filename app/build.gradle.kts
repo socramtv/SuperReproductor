@@ -28,6 +28,9 @@ android {
         val tgApiHash = (System.getenv("TG_API_HASH") ?: "").trim().replace("\"", "")
         buildConfigField("int", "TG_API_ID", tgApiId.toString())
         buildConfigField("String", "TG_API_HASH", "\"" + tgApiHash + "\"")
+        // Alternativa cifrada (secreto TG_API_ENC = «socramtv://v1/…» con "api_id:api_hash" cifrado con SOCRAM_KEY): no queda en claro en el APK.
+        val tgApiEnc = (System.getenv("TG_API_ENC") ?: "").trim().replace("\"", "")
+        buildConfigField("String", "TG_API_ENC", "\"" + tgApiEnc + "\"")
 
         // Clave de las listas cifradas (socramtv://), desde el secreto SOCRAM_KEY de GitHub.
         val socramKey = (System.getenv("SOCRAM_KEY") ?: "").trim().replace("\"", "")

@@ -131,8 +131,18 @@ object TelegramAccountPrefs {
      * pedirá nunca (ojo: si el repositorio es público, quedarían visibles). Vacías = se piden en
      * la app una vez y se guardan en el móvil (se conservan al actualizar la app).
      */
-    private val DEFAULT_API_ID: Int = com.example.superplayer.BuildConfig.TG_API_ID
-    private val DEFAULT_API_HASH: String = com.example.superplayer.BuildConfig.TG_API_HASH
+    private val PLAIN_ID: Int = com.example.superplayer.BuildConfig.TG_API_ID
+    private val PLAIN_HASH: String = com.example.superplayer.BuildConfig.TG_API_HASH
+
+    /** Credenciales cifradas del build (secreto TG_API_ENC): "api_id:api_hash" descifrado con SOCRAM_KEY. */
+    private val ENC: Pair<Int, String>? by lazy {
+        val plain = com.example.superplayer.data.SocramCrypto.open(com.example.superplayer.BuildConfig.TG_API_ENC)
+        val i = plain?.indexOf(':') ?: -1
+        if (plain != null && i > 0) plain.substring(0, i).trim().toIntOrNull()?.let { it to plain.substring(i + 1).trim() } else null
+    }
+
+    private val DEFAULT_API_ID: Int get() = if (PLAIN_ID != 0 && PLAIN_HASH.isNotBlank()) PLAIN_ID else (ENC?.first ?: 0)
+    private val DEFAULT_API_HASH: String get() = if (PLAIN_ID != 0 && PLAIN_HASH.isNotBlank()) PLAIN_HASH else (ENC?.second ?: "")
 
     fun apiId(context: Context): Int = DEFAULT_API_ID.takeIf { it != 0 && DEFAULT_API_HASH.isNotBlank() } ?: prefs(context).getInt("api_id", 0)
     fun apiHash(context: Context): String =

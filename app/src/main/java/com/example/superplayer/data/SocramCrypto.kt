@@ -32,6 +32,15 @@ object SocramCrypto {
         }
     }
 
+    /** Descifra un único «socramtv://v1/…» (o el token a secas). null si no hay clave o no se puede descifrar. */
+    fun open(text: String): String? {
+        if (BuildConfig.SOCRAM_KEY.isEmpty()) return null
+        val t = text.trim()
+        if (t.isEmpty()) return null
+        val token = TOKEN.find(t)?.groupValues?.get(1) ?: t
+        return decrypt(token)
+    }
+
     private fun decrypt(token: String): String? = try {
         val decoder = Base64.getUrlDecoder()
         val data = decoder.decode(token)
