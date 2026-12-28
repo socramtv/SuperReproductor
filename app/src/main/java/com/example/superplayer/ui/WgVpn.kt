@@ -138,69 +138,92 @@ object WgVpn {
         }.start()
     }
 
-    /** Pantalla de la VPN: estado y acciones. [prepare]: lanza el permiso del sistema; [pick]: abre el selector de archivos. */
+    private val GREEN = 0xFF2E9E4F.toInt()
+    private val RED = 0xFFE53935.toInt()
+
+    /** Pantalla de la VPN: un interruptor verde/rojo. [prepare]: lanza el permiso del sistema; [pick]: abre el selector de archivos. */
     fun show(a: Activity, prepare: (Intent) -> Unit, pick: () -> Unit) {
-        val up = isUp(a)
-        val has = hasConfig(a)
-        val status = when {
-            up -> a.getString(R.string.wg_status_on)
-            has -> a.getString(R.string.wg_status_off)
-            else -> a.getString(R.string.wg_status_none)
+        val d = a.resources.displayMetrics.density
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        var updating = false
+
+        val title = android.widget.TextView(a).apply {
+            setText(R.string.wg_title)
+            textSize = 20f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
         }
-        val scope = a.getString(if (onlyApp(a)) R.string.wg_scope_app else R.string.wg_scope_all)
+        val status = android.widget.TextView(a).apply { textSize = 16f; setPadding(0, (4 * d).toInt(), 0, 0) }
+        val hint = android.widget.TextView(a).apply { textSize = 13f; setPadding(0, (2 * d).toInt(), 0, 0) }
+        val sw = androidx.appcompat.widget.SwitchCompat(a).apply {
+            thumbTintList = android.content.res.ColorStateList.valueOf(0xFFFFFFFF.toInt())
+            trackTintList = android.content.res.ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                intArrayOf(GREEN, RED)
+            )
+            scaleX = 1.3f; scaleY = 1.3f
+        }
+        val row = android.widget.LinearLayout(a).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(0, (16 * d).toInt(), (8 * d).toInt(), (8 * d).toInt())
+            val col = android.widget.LinearLayout(a).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+                addView(status); addView(hint)
+            }
+            addView(col, android.widget.LinearLayout.LayoutParams(0, -2, 1f))
+            addView(sw)
+        }
+        val box = android.widget.LinearLayout(a).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding((24 * d).toInt(), (20 * d).toInt(), (24 * d).toInt(), (4 * d).toInt())
+            addView(title); addView(row)
+        }
+
+        fun refresh() {
+            updating = true
+            val up = isUp(a)
+            sw.isChecked = up
+            status.text = a.getString(if (up) R.string.wg_status_on_big else R.string.wg_status_off_big)
+            status.setTextColor(if (up) GREEN else RED)
+            hint.text = when {
+                up -> a.getString(R.string.wg_hint_scope, a.getString(if (onlyApp(a)) R.string.wg_scope_app else R.string.wg_scope_all))
+                hasConfig(a) -> a.getString(R.string.wg_hint_tap_connect)
+                else -> a.getString(R.string.wg_hint_create)
+            }
+            updating = false
+        }
+        refresh()
+        sw.setOnCheckedChangeListener { _, on ->
+            if (updating) return@setOnCheckedChangeListener
+            if (on) { if (hasConfig(a)) connect(a, prepare) else createWarp(a, prepare) } else disconnect(a)
+            // Conectar/desconectar tarda un poco: se vuelve a leer el estado varias veces.
+            for (t in longArrayOf(1200, 3000, 6000, 10000)) main.postDelayed({ refresh() }, t)
+        }
+
+        AlertDialog.Builder(a)
+            .setView(box)
+            .setNeutralButton(R.string.wg_more) { _, _ -> showMore(a, prepare, pick) }
+            .setNegativeButton(R.string.channel_check_close, null)
+            .show()
+            .setOnDismissListener { main.removeCallbacksAndMessages(null) }
+    }
+
+    /** Segunda ventana: otras formas de conectar y ajustes. */
+    private fun showMore(a: Activity, prepare: (Intent) -> Unit, pick: () -> Unit) {
         val labels = ArrayList<String>()
         val acts = ArrayList<() -> Unit>()
-        if (!has) { labels.add(a.getString(R.string.wg_create)); acts.add { createWarp(a, prepare) } }
-        if (has) {
-            if (up) { labels.add(a.getString(R.string.wg_disconnect)); acts.add { disconnect(a) } }
-            else { labels.add(a.getString(R.string.wg_connect)); acts.add { connect(a, prepare) } }
-        }
+        labels.add(a.getString(R.string.wg_other_app)); acts.add { VpnHelper.open(a) }
         labels.add(a.getString(R.string.wg_import)); acts.add { pick() }
-        labels.add(a.getString(R.string.wg_paste)); acts.add { pasteDialog(a) }
-        labels.add(a.getString(R.string.wg_toggle_scope, scope)); acts.add {
+        labels.add(a.getString(R.string.wg_toggle_scope, a.getString(if (onlyApp(a)) R.string.wg_scope_app else R.string.wg_scope_all))); acts.add {
             setOnlyApp(a, !onlyApp(a))
             Toast.makeText(a, if (onlyApp(a)) R.string.wg_scope_app else R.string.wg_scope_all, Toast.LENGTH_SHORT).show()
             if (isUp(a)) Toast.makeText(a, R.string.wg_reconnect_needed, Toast.LENGTH_LONG).show()
         }
-        if (has) { labels.add(a.getString(R.string.wg_delete)); acts.add { if (isUp(a)) disconnect(a); file(a).delete(); Toast.makeText(a, R.string.wg_deleted, Toast.LENGTH_SHORT).show() } }
-        labels.add(a.getString(R.string.wg_other_app)); acts.add { VpnHelper.open(a) }
-        // Con setMessage() Android no enseña la lista de opciones: el estado va en un título propio.
-        val d = a.resources.displayMetrics.density
-        val header = android.widget.LinearLayout(a).apply {
-            orientation = android.widget.LinearLayout.VERTICAL
-            setPadding((24 * d).toInt(), (20 * d).toInt(), (24 * d).toInt(), (8 * d).toInt())
-            addView(android.widget.TextView(a).apply {
-                setText(R.string.wg_title)
-                textSize = 20f
-                setTypeface(typeface, android.graphics.Typeface.BOLD)
-            })
-            addView(android.widget.TextView(a).apply {
-                text = a.getString(R.string.wg_status, status, scope)
-                textSize = 14f
-                setPadding(0, (8 * d).toInt(), 0, 0)
-            })
-        }
+        if (hasConfig(a)) { labels.add(a.getString(R.string.wg_delete)); acts.add { if (isUp(a)) disconnect(a); file(a).delete(); Toast.makeText(a, R.string.wg_deleted, Toast.LENGTH_SHORT).show() } }
         AlertDialog.Builder(a)
-            .setCustomTitle(header)
+            .setTitle(R.string.wg_more_title)
             .setItems(labels.toTypedArray()) { _, i -> acts[i]() }
             .setNegativeButton(R.string.channel_check_close, null)
-            .show()
-    }
-
-    private fun pasteDialog(a: Activity) {
-        val et = EditText(a).apply {
-            hint = a.getString(R.string.wg_paste_hint)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            minLines = 6
-        }
-        AlertDialog.Builder(a)
-            .setTitle(R.string.wg_paste)
-            .setView(et)
-            .setPositiveButton(R.string.notice_send_ok) { _, _ ->
-                val err = saveConfig(a, et.text.toString())
-                Toast.makeText(a, if (err == null) a.getString(R.string.wg_saved) else a.getString(R.string.wg_bad_config, err), Toast.LENGTH_LONG).show()
-            }
-            .setNegativeButton(android.R.string.cancel, null)
             .show()
     }
 }
