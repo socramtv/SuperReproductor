@@ -38,6 +38,7 @@ jobs:
           TG_API_ID: ${{ secrets.TG_API_ID }}
           TG_API_HASH: ${{ secrets.TG_API_HASH }}
           SOCRAM_KEY: ${{ secrets.SOCRAM_KEY }}
+          TG_API_ENC: ${{ secrets.TG_API_ENC }}
         run: gradle assembleDebug --stacktrace
       - name: Upload APK
         if: success()
