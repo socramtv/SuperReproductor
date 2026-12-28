@@ -15,6 +15,9 @@ import com.wireguard.android.backend.Tunnel
 import com.wireguard.config.Config
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import org.json.JSONObject
 
 /**
  * VPN integrada con WireGuard (sirve el perfil de Cloudflare WARP generado con wgcf, o cualquier .conf de WireGuard).
@@ -101,6 +104,27 @@ object WgVpn {
         }.start()
     }
 
+    /** Registra una cuenta gratuita NUEVA de Cloudflare WARP para este dispositivo (clave propia, generada aquí), la guarda y conecta. */
+    fun createWarp(a: Activity, prepare: (Intent) -> Unit) {
+        val app = a.applicationContext
+        Toast.makeText(a, R.string.wg_creating, Toast.LENGTH_SHORT).show()
+        Thread {
+            var conf: String? = null
+            var error: String? = null
+            try { conf = WarpRegistration.create() } catch (e: Throwable) { error = e.message ?: e.javaClass.simpleName }
+            a.runOnUiThread {
+                val c = conf
+                if (c == null) {
+                    Toast.makeText(app, app.getString(R.string.wg_create_fail, error ?: ""), Toast.LENGTH_LONG).show()
+                } else {
+                    val err = saveConfig(app, c)
+                    if (err != null) Toast.makeText(app, app.getString(R.string.wg_bad_config, err), Toast.LENGTH_LONG).show()
+                    else { Toast.makeText(app, R.string.wg_created, Toast.LENGTH_SHORT).show(); connect(a, prepare) }
+                }
+            }
+        }.start()
+    }
+
     fun disconnect(a: Activity) {
         val app = a.applicationContext
         Thread {
@@ -126,6 +150,7 @@ object WgVpn {
         val scope = a.getString(if (onlyApp(a)) R.string.wg_scope_app else R.string.wg_scope_all)
         val labels = ArrayList<String>()
         val acts = ArrayList<() -> Unit>()
+        if (!has) { labels.add(a.getString(R.string.wg_create)); acts.add { createWarp(a, prepare) } }
         if (has) {
             if (up) { labels.add(a.getString(R.string.wg_disconnect)); acts.add { disconnect(a) } }
             else { labels.add(a.getString(R.string.wg_connect)); acts.add { connect(a, prepare) } }
@@ -177,5 +202,79 @@ object WgVpn {
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
+    }
+}
+
+/**
+ * Registro de una cuenta gratuita de Cloudflare WARP (lo mismo que hace la herramienta «wgcf»): la clave privada se genera en este
+ * dispositivo y nunca sale de él; a Cloudflare solo se le manda la clave pública. API no oficial: puede cambiar.
+ */
+object WarpRegistration {
+    private val VERSIONS = listOf("v0a2158", "v0a1922")
+
+    fun create(): String {
+        val keys = com.wireguard.crypto.KeyPair()
+        val priv = keys.privateKey.toBase64()
+        val pub = keys.publicKey.toBase64()
+        var last: Throwable? = null
+        for (v in VERSIONS) {
+            try { return register(v, priv, pub) } catch (e: Throwable) { last = e }
+        }
+        throw last ?: java.io.IOException("sin respuesta")
+    }
+
+    private fun register(version: String, priv: String, pub: String): String {
+        val tos = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US)
+            .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(java.util.Date())
+        val body = JSONObject().put("key", pub).put("install_id", "").put("fcm_token", "").put("tos", tos)
+            .put("model", "Android").put("serial_number", "").put("locale", "es_ES").toString()
+        val conn = URL("https://api.cloudflareclient.com/$version/reg").openConnection() as HttpURLConnection
+        val text = try {
+            conn.requestMethod = "POST"
+            conn.connectTimeout = 12_000
+            conn.readTimeout = 15_000
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.setRequestProperty("User-Agent", "okhttp/3.12.1")
+            conn.setRequestProperty("CF-Client-Version", "a-6.3-1922")
+            conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            if (conn.responseCode !in 200..299) throw java.io.IOException("Cloudflare respondió HTTP " + conn.responseCode)
+            conn.inputStream.bufferedReader().readText()
+        } finally {
+            conn.disconnect()
+        }
+        val o = JSONObject(text)
+        val cfg = o.getJSONObject("config")
+        val peer = cfg.getJSONArray("peers").getJSONObject(0)
+        val addr = cfg.getJSONObject("interface").getJSONObject("addresses")
+        val v4 = addr.optString("v4")
+        val v6 = addr.optString("v6")
+        if (v4.isEmpty()) throw java.io.IOException("respuesta incompleta")
+        // Activa WARP en la cuenta nueva (si falla no pasa nada: la mayoría de cuentas ya vienen activas).
+        try {
+            val p = URL("https://api.cloudflareclient.com/$version/reg/" + o.getString("id")).openConnection() as HttpURLConnection
+            try {
+                p.requestMethod = "POST"
+                p.setRequestProperty("X-HTTP-Method-Override", "PATCH")
+                p.connectTimeout = 8_000; p.readTimeout = 8_000
+                p.doOutput = true
+                p.setRequestProperty("Content-Type", "application/json")
+                p.setRequestProperty("User-Agent", "okhttp/3.12.1")
+                p.setRequestProperty("CF-Client-Version", "a-6.3-1922")
+                p.setRequestProperty("Authorization", "Bearer " + o.optString("token"))
+                p.outputStream.use { it.write("{\"warp_enabled\":true}".toByteArray()) }
+                p.responseCode
+            } finally { p.disconnect() }
+        } catch (e: Exception) { }
+        val address = if (v6.isNotEmpty()) "$v4/32, $v6/128" else "$v4/32"
+        return "[Interface]\n" +
+            "PrivateKey = $priv\n" +
+            "Address = $address\n" +
+            "DNS = 1.1.1.1, 1.0.0.1, 2606:4700:4700::1111, 2606:4700:4700::1001\n" +
+            "MTU = 1280\n" +
+            "[Peer]\n" +
+            "PublicKey = ${peer.getString("public_key")}\n" +
+            "AllowedIPs = 0.0.0.0/0, ::/0\n" +
+            "Endpoint = engage.cloudflareclient.com:2408\n"
     }
 }

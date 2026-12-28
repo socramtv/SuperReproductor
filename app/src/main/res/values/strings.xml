@@ -1289,4 +1289,8 @@
     <string name="wg_disconnected">VPN desconectada.</string>
     <string name="wg_connect_fail">VPN: %1$s</string>
     <string name="wg_reconnect_needed">Desconecta y vuelve a conectar para aplicar el cambio.</string>
+    <string name="wg_create">Crear VPN gratis (Cloudflare WARP)</string>
+    <string name="wg_creating">Creando tu cuenta gratuita de WARP…</string>
+    <string name="wg_created">Cuenta creada y guardada en este dispositivo.</string>
+    <string name="wg_create_fail">No se pudo crear la cuenta de WARP: %1$s</string>
 </resources>
