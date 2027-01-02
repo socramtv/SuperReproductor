@@ -1302,4 +1302,5 @@
     <string name="wg_more_title">Otras opciones de VPN</string>
     <string name="backup_saved_downloads">Este dispositivo no tiene selector de archivos para guardar. Se ha guardado en la carpeta Descargas como %1$s</string>
     <string name="backup_saved_path">Este dispositivo no tiene selector de archivos para guardar. Se ha guardado en:\n%1$s</string>
+    <string name="vpn_hint_php">Si el canal no carga, prueba a activar la VPN</string>
 </resources>

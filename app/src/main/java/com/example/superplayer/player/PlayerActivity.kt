@@ -423,6 +423,93 @@ class PlayerActivity : AppCompatActivity() {
         pendingReconnectRunnable = null
     }
 
+    // -----------------------------------------------------------------
+    // Aviso «si el canal no carga, prueba la VPN»: solo en canales cuya dirección es un .php. Sale arriba tras varios intentos
+    // fallidos y lleva dentro el interruptor verde/rojo de la VPN integrada; al conectarse, el canal se vuelve a pedir solo.
+    // -----------------------------------------------------------------
+    private var vpnHintView: android.view.View? = null
+    private val vpnHintHandler = Handler(Looper.getMainLooper())
+
+    private val vpnPrepareLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+            if (r.resultCode == RESULT_OK) com.example.superplayer.ui.WgVpn.connect(this) { }
+            watchVpnUp()
+        }
+
+    private fun isPhpChannel(): Boolean {
+        val st = currentStream ?: return false
+        // Se mira la casilla «extension»/«type» (llega como stream.type) y también la dirección, por fiabilidad.
+        if (st.type.trim().trimStart('.').equals("php", ignoreCase = true)) return true
+        return st.url.substringBefore('?').substringBefore('#').lowercase().let { it.endsWith(".php") || it.contains(".php/") }
+    }
+
+    private fun showVpnHint() {
+        if (isFinishing || isDestroyed || vpnHintView != null || !isPhpChannel()) return
+        if (com.example.superplayer.ui.WgVpn.isUp(this)) return
+        val d = resources.displayMetrics.density
+        val green = 0xFF2E9E4F.toInt()
+        val red = 0xFFE53935.toInt()
+        val text = android.widget.TextView(this).apply {
+            setText(R.string.vpn_hint_php)
+            setTextColor(0xFFFFFFFF.toInt())
+            textSize = 14f
+        }
+        val sw = androidx.appcompat.widget.SwitchCompat(this).apply {
+            thumbTintList = android.content.res.ColorStateList.valueOf(0xFFFFFFFF.toInt())
+            trackTintList = android.content.res.ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                intArrayOf(green, red)
+            )
+            isFocusable = true
+            setOnCheckedChangeListener { _, on ->
+                if (!on) return@setOnCheckedChangeListener
+                if (com.example.superplayer.ui.WgVpn.hasConfig(this@PlayerActivity)) {
+                    com.example.superplayer.ui.WgVpn.connect(this@PlayerActivity) { vpnPrepareLauncher.launch(it) }
+                } else {
+                    com.example.superplayer.ui.WgVpn.createWarp(this@PlayerActivity) { vpnPrepareLauncher.launch(it) }
+                }
+                watchVpnUp()
+            }
+        }
+        val box = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding((16 * d).toInt(), (10 * d).toInt(), (16 * d).toInt(), (10 * d).toInt())
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xE6202020.toInt()); cornerRadius = 14 * d
+            }
+            addView(text, android.widget.LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = (12 * d).toInt() })
+            addView(sw)
+        }
+        val lp = android.widget.FrameLayout.LayoutParams(-2, -2, android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL)
+            .apply { topMargin = (12 * d).toInt(); marginStart = (64 * d).toInt(); marginEnd = (64 * d).toInt() }
+        (binding.root as android.widget.FrameLayout).addView(box, lp)
+        vpnHintView = box
+        if (com.example.superplayer.data.UpdateChecker.isTv(this)) sw.requestFocus()
+    }
+
+    private fun hideVpnHint() {
+        vpnHintHandler.removeCallbacksAndMessages(null)
+        vpnHintView?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }
+        vpnHintView = null
+    }
+
+    /** Espera a que la VPN quede conectada (tarda unos segundos); al conseguirlo, quita el aviso y vuelve a pedir el canal. */
+    private fun watchVpnUp() {
+        vpnHintHandler.removeCallbacksAndMessages(null)
+        for (t in longArrayOf(1500, 3000, 5000, 8000, 12000, 20000)) {
+            vpnHintHandler.postDelayed({
+                if (isFinishing || isDestroyed || vpnHintView == null) return@postDelayed
+                if (com.example.superplayer.ui.WgVpn.isUp(this)) {
+                    hideVpnHint()
+                    cancelPendingReconnect()
+                    autoReconnectAttempts = 0
+                    reconnectNow()
+                }
+            }, t)
+        }
+    }
+
     private var externalOfferShown = false
 
     private val stallHandler = Handler(Looper.getMainLooper())
@@ -431,6 +518,7 @@ class PlayerActivity : AppCompatActivity() {
         if (c == null || isFinishing || isDestroyed || currentStream == null) return@Runnable
         val live = c.isCurrentMediaItemLive || c.duration == C.TIME_UNSET
         if (live && c.playWhenReady && c.playbackState == Player.STATE_BUFFERING) {
+            showVpnHint()
             cancelPendingReconnect()
             reconnectNow()
         }
@@ -538,6 +626,7 @@ class PlayerActivity : AppCompatActivity() {
         // Canal sacado de una página: el servidor que falló se descarta para que al resolver otra vez salga otro.
         if (PageStreamResolver.needsResolve(stream)) lastPageResolvedUrl?.let { PageStreamResolver.markBadHost(it) }
         if (autoReconnectAttempts >= RECONNECT_DELAYS_MS.size) {
+            showVpnHint()
             Toast.makeText(
                 this,
                 getString(R.string.player_error, error.message ?: error.errorCodeName),
@@ -550,6 +639,7 @@ class PlayerActivity : AppCompatActivity() {
         autoReconnectAttempts++
         // Los dos primeros reintentos son silenciosos (casi siempre es un corte de un segundo): el aviso solo sale si sigue sin ir.
         if (autoReconnectAttempts > 2) {
+            showVpnHint()
             Toast.makeText(this, getString(R.string.player_reconnecting) + "\n" + error.errorCodeName + (error.message?.let { " · " + it.take(120) } ?: ""), Toast.LENGTH_LONG).show()
         }
         val runnable = Runnable {
@@ -854,7 +944,7 @@ class PlayerActivity : AppCompatActivity() {
             // antes se ha recuperado, así que el canal actual vuelve a tener
             // su cupo completo de reintentos para la próxima vez que se corte.
             if (isPlaying) {
-                autoReconnectAttempts = 0
+                autoReconnectAttempts = 0; hideVpnHint()
                 failoverSkipOnce = false
                 currentStream?.let { s ->
                     if (PageStreamResolver.isHosterStream(s) && statsRecordedFor != s.url) {
@@ -1151,7 +1241,7 @@ class PlayerActivity : AppCompatActivity() {
 
         cancelPendingReconnect()
         cancelStuckControlsWatchdog()
-        autoReconnectAttempts = 0
+        autoReconnectAttempts = 0; hideVpnHint()
         playbackStarted = false
         pendingMediaItem = null
         lastDynamicTitle = null
@@ -1499,7 +1589,7 @@ class PlayerActivity : AppCompatActivity() {
         tsHandler.removeCallbacks(tsUiRunnable)
         cancelPendingReconnect()
         cancelStuckControlsWatchdog()
-        autoReconnectAttempts = 0
+        autoReconnectAttempts = 0; hideVpnHint()
         saveContinueWatching()
         cancelAutoPlayGuard()
         val ctrl = controller
@@ -1558,6 +1648,7 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        vpnHintHandler.removeCallbacksAndMessages(null)
         radioPlayer?.release()
         radioPlayer = null
         cancelAutoPlayGuard()
@@ -1988,7 +2079,7 @@ class PlayerActivity : AppCompatActivity() {
         currentStream = next
         title = next.name
         binding.nowPlayingTitle.text = next.name
-        autoReconnectAttempts = 0
+        autoReconnectAttempts = 0; hideVpnHint()
         playbackStarted = false
         pendingMediaItem = null
         resolveAndPlay(next)
@@ -2018,7 +2109,7 @@ class PlayerActivity : AppCompatActivity() {
                             if (hidden != null) play(hidden)
                             else {
                                 if (PageStreamResolver.isHosterStream(stream)) com.example.superplayer.data.HosterStats.bad(this, stream.url)
-                                if (!tryNextAlternate()) Toast.makeText(this, R.string.page_resolve_failed, Toast.LENGTH_LONG).show()
+                                if (!tryNextAlternate()) { Toast.makeText(this, R.string.page_resolve_failed, Toast.LENGTH_LONG).show(); showVpnHint() }
                             }
                         }
                     }
